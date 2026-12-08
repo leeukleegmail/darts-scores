@@ -1231,6 +1231,26 @@ def finish_noughts_and_crosses_game(
     finish_game(game, winner_player_id=winner_player_id)
 
 
+def finish_cricket_game(
+    game: Any,
+    assignments: dict[int, str],
+    winning_team: str,
+) -> None:
+    if getattr(game, "team_mode", "solo") == "teams":
+        finish_game(game, winner_team=winning_team)
+        return
+
+    winner_player_id = next(
+        (
+            player_id
+            for player_id, team_key in assignments.items()
+            if team_key == winning_team
+        ),
+        None,
+    )
+    finish_game(game, winner_player_id=winner_player_id, winner_team=winning_team)
+
+
 def team_label(team_key: str | None, team_names: dict[str, str] | None = None) -> str | None:
     names = team_names or default_team_names()
     if team_key == TEAM_A:
@@ -1349,7 +1369,7 @@ def apply_cricket_turn(
         if cricket_state["inning"] == 2:
             chase_target = cricket_state["runs"][bowling_team]
             if cricket_state["runs"][batting_team] > chase_target:
-                finish_game(game, winner_team=batting_team)
+                finish_cricket_game(game, assignments, batting_team)
         return
 
     marks = max(0, turn.total_points)
@@ -1374,9 +1394,9 @@ def apply_cricket_turn(
     team_a_runs = cricket_state["runs"][TEAM_A]
     team_b_runs = cricket_state["runs"][TEAM_B]
     if team_a_runs > team_b_runs:
-        finish_game(game, winner_team=TEAM_A)
+        finish_cricket_game(game, assignments, TEAM_A)
     elif team_b_runs > team_a_runs:
-        finish_game(game, winner_team=TEAM_B)
+        finish_cricket_game(game, assignments, TEAM_B)
     else:
         finish_game(game)
 

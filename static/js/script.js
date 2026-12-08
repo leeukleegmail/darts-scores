@@ -130,6 +130,8 @@ const noughtsMarkCancelEl = document.getElementById("noughts-mark-cancel");
 const scoreboardSectionEl = document.getElementById("standard-scoreboard-section");
 const historyPanelEl = document.getElementById("history-panel");
 const winnerOverlayEl = document.getElementById("winner-overlay");
+const turnFireworksOverlayEl = document.getElementById("turn-fireworks-overlay");
+const turnFireworksCanvasEl = document.getElementById("turn-fireworks-canvas");
 const gameSummaryOverlayEl = document.getElementById("game-summary-overlay");
 const gameSummaryBodyEl = document.getElementById("game-summary-body");
 const bustBannerEl = document.getElementById("bust-banner");
@@ -174,9 +176,14 @@ let speechBridgeTimeoutId = null;
 let sfxAudioContext = null;
 const BUST_SOUND_FILE_URL = "/static/assets/sfx/bust.mp3";
 const BUST_POST_SOUND_DELAY_MS = 150;
+const TURN_180_FIREWORK_MS = 5000;
+const AUTO_SUMMARY_DELAY_MS = 500;
 const SPEECH_DEDUPE_WINDOW_MS = 1000;
 let bustSoundFilePlayable = null;
 let bustSoundFileChecked = false;
+let stopTurnFireworks = null;
+let turnFireworksTimeoutId = null;
+let winnerSummaryTimeoutId = null;
 
 if (clearHistoryEl) {
   clearHistoryEl.classList.add("hidden");
@@ -423,7 +430,37 @@ function launchFireworks(canvas) {
 
 let stopFireworks = null;
 
-function showWinnerOverlay(winnerName, game = null) {
+function clearWinnerSummaryTimeout() {
+  if (!winnerSummaryTimeoutId) return;
+  window.clearTimeout(winnerSummaryTimeoutId);
+  winnerSummaryTimeoutId = null;
+}
+
+function hideTurnFireworksCelebration() {
+  if (turnFireworksTimeoutId) {
+    window.clearTimeout(turnFireworksTimeoutId);
+    turnFireworksTimeoutId = null;
+  }
+  if (stopTurnFireworks) {
+    stopTurnFireworks();
+    stopTurnFireworks = null;
+  }
+  if (turnFireworksOverlayEl) {
+    turnFireworksOverlayEl.classList.remove("visible");
+  }
+}
+
+function showTurnFireworksCelebration() {
+  if (!turnFireworksOverlayEl || !turnFireworksCanvasEl) return;
+  hideTurnFireworksCelebration();
+  turnFireworksOverlayEl.classList.add("visible");
+  stopTurnFireworks = launchFireworks(turnFireworksCanvasEl);
+  turnFireworksTimeoutId = window.setTimeout(() => {
+    hideTurnFireworksCelebration();
+  }, TURN_180_FIREWORK_MS);
+}
+
+function showWinnerOverlay(winnerName, game = null, options = {}) {
   const winnerNameEl = document.getElementById("winner-name");
   const fireworksCanvas = document.getElementById("fireworks-canvas");
   if (!winnerOverlayEl || !winnerNameEl || !fireworksCanvas) {
@@ -442,6 +479,13 @@ function showWinnerOverlay(winnerName, game = null) {
   }
   winnerOverlayEl.classList.add("visible");
   stopFireworks = launchFireworks(fireworksCanvas);
+  clearWinnerSummaryTimeout();
+  if (options.autoShowSummary && game?.game_type === "english_cricket") {
+    winnerSummaryTimeoutId = window.setTimeout(() => {
+      winnerSummaryTimeoutId = null;
+      showGameSummaryOverlay();
+    }, AUTO_SUMMARY_DELAY_MS);
+  }
 }
 
 function stripElementIds(root) {
@@ -513,8 +557,44 @@ function showGameSummaryOverlay() {
     gameSummaryBodyEl.appendChild(winnerLine);
   }
 
+  if (game.game_type === "english_cricket") {
+    const table = document.createElement("table");
+    table.className = "cricket-summary-table";
+    const thead = document.createElement("thead");
+    const headingRow = document.createElement("tr");
+    ["Side", "Runs", "Wickets"].forEach((label) => {
+      const heading = document.createElement("th");
+      heading.textContent = label;
+      headingRow.appendChild(heading);
+    });
+    thead.appendChild(headingRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    const grouped = groupPlayersByTeam(game.players || []);
+    const cricketState = game.cricket_state || {};
+    ["team_a", "team_b"].forEach((teamKey) => {
+      const teamInfo = getCricketTeamInfo(game, teamKey, grouped, teamKey === "team_b" ? 1 : 0);
+      const row = document.createElement("tr");
+      const isWinner = game.winner_team === teamKey
+        || grouped[teamKey].some((player) => player.id === game.winner_player_id);
+      if (isWinner) row.classList.add("active-row");
+
+      const side = document.createElement("td");
+      side.textContent = teamInfo.roleName;
+      const runs = document.createElement("td");
+      runs.textContent = String(cricketState.runs?.[teamKey] || 0);
+      const wickets = document.createElement("td");
+      wickets.textContent = String(cricketState.wickets?.[teamKey] || 0);
+      row.append(side, runs, wickets);
+      tbody.appendChild(row);
+    });
+    table.appendChild(tbody);
+    gameSummaryBodyEl.appendChild(table);
+  }
+
   const sourceEl = game.game_type === "english_cricket"
-    ? cricketDashboardEl
+    ? null
     : game.game_type === "noughts_and_crosses"
     ? noughtsDashboardEl
     : scoreboardSectionEl;
@@ -1064,6 +1144,9 @@ async function submitScore(totalPoints) {
         resetTeamNames();
       }
       const t = response.turn;
+      if (Number(t.total_points) === 180) {
+        showTurnFireworksCelebration();
+      }
       const is55By5Bust = response.game.game_type === "55by5" && !t.counted && t.total_points % 5 === 0;
       const isX01Bust = response.game.game_type === "x01"
         && (t.x01_result === "bust_overshoot" || t.x01_result === "bust_leave_one");
@@ -1088,7 +1171,7 @@ async function submitScore(totalPoints) {
       if (response.game.status === "finished") {
         announceX01MatchWinIfNeeded(t, response.game);
         const winnerName = winnerDisplayName(response.game, "Tie");
-        showWinnerOverlay(winnerName, response.game);
+        showWinnerOverlay(winnerName, response.game, { autoShowSummary: true });
         return;
       }
 
@@ -1160,7 +1243,7 @@ async function submitNoughtsMove(cellIndex, marker) {
 
       if (response.game.status === "finished") {
         const winnerName = winnerDisplayName(response.game, "Tie");
-        showWinnerOverlay(winnerName);
+        showWinnerOverlay(winnerName, response.game, { autoShowSummary: true });
         return;
       }
 
@@ -1716,7 +1799,10 @@ function teamInitialsLabel(teamName, members) {
 
 function winnerDisplayName(game, fallback = "Tie") {
   if (!game) return fallback;
-  const baseWinnerName = game.winner_team_name || game.players.find((p) => p.id === game.winner_player_id)?.name || fallback;
+  const winnerPlayerName = game.players.find((p) => p.id === game.winner_player_id)?.name || null;
+  const baseWinnerName = game.team_mode === "teams"
+    ? (game.winner_team_name || winnerPlayerName || fallback)
+    : (winnerPlayerName || game.winner_team_name || fallback);
   if (game.game_type !== "noughts_and_crosses" || game.team_mode !== "teams" || !game.winner_team) {
     return baseWinnerName;
   }
@@ -3541,7 +3627,7 @@ async function loadHistory() {
         game.winner_team_name || game.winner_name || "Unknown",
         inferHistoryTeamMembers(game, game.winner_team || "team_a")
       )
-      : (game.winner_team_name || game.winner_name || "Unknown");
+      : (game.winner_name || game.winner_team_name || "Unknown");
     const winnerEl = document.createElement("span");
     winnerEl.className = "place-1";
     winnerEl.textContent = winner;
@@ -3712,10 +3798,12 @@ async function startRematch() {
     }
 
     // Close winner overlay
+    clearWinnerSummaryTimeout();
     if (stopFireworks) { 
       stopFireworks(); 
       stopFireworks = null; 
     }
+    hideTurnFireworksCelebration();
     if (winnerOverlayEl) {
       winnerOverlayEl.classList.remove("visible");
     }
@@ -4578,7 +4666,9 @@ async function init() {
     try {
       const previousGame = state.game;
       await api(`/api/games/${state.game.id}`, { method: "DELETE" });
+      clearWinnerSummaryTimeout();
       if (stopFireworks) { stopFireworks(); stopFireworks = null; }
+      hideTurnFireworksCelebration();
       if (winnerOverlayEl) {
         winnerOverlayEl.classList.remove("visible");
       }
@@ -4599,7 +4689,9 @@ async function init() {
   if (winnerContinueBtn && winnerOverlayEl) {
     winnerContinueBtn.addEventListener("click", async () => {
       const previousGame = state.game;
+      clearWinnerSummaryTimeout();
       if (stopFireworks) { stopFireworks(); stopFireworks = null; }
+      hideTurnFireworksCelebration();
       winnerOverlayEl.classList.remove("visible");
       hideGameSummaryOverlay();
       state.game = null;

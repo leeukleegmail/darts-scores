@@ -2467,6 +2467,23 @@ td {
   pointer-events: none;
 }
 
+.turn-fireworks-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  pointer-events: none;
+}
+
+.turn-fireworks-overlay.visible {
+  display: block;
+}
+
+#turn-fireworks-canvas {
+  width: 100%;
+  height: 100%;
+}
+
 .winner-overlay__content {
   position: relative;
   z-index: 1;
@@ -2519,6 +2536,21 @@ td {
 .game-summary-body .cricket-dashboard,
 .game-summary-body .noughts-dashboard {
   margin: 0;
+}
+
+.cricket-summary-table th,
+.cricket-summary-table td {
+  padding: 0.65rem 0.75rem;
+}
+
+.cricket-summary-table th:not(:first-child),
+.cricket-summary-table td:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cricket-summary-table td:first-child {
+  overflow-wrap: anywhere;
 }
 
 .game-summary-winner {

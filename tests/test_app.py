@@ -3165,7 +3165,7 @@ def test_winner_name_x01_teams_custom(client):
 
 
 def test_winner_name_cricket_solo(client):
-    """Cricket solo: winner determined by team key; winner_team_name uses default 'Team A'/'Team B'."""
+    """Cricket solo records the winning player for singles winner-name rendering."""
     p1 = add_player(client, "Cricket Solo A")
     p2 = add_player(client, "Cricket Solo B")
     game = client.post(
@@ -3185,7 +3185,7 @@ def test_winner_name_cricket_solo(client):
     state = client.get(f"/api/games/{game['id']}/state").get_json()["game"]
     assert state["winner_team"] == "team_b"
     assert state["winner_team_name"] == "Team B"
-    assert state["winner_player_id"] is None
+    assert state["winner_player_id"] == p2
 
 
 def test_winner_name_cricket_teams_custom(client):

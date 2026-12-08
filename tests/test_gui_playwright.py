@@ -1110,6 +1110,8 @@ def test_55_by_5_individual_game_can_complete_end_to_end(live_server, browser):
     assert browser.find_element(By.ID, "winner-name").text.strip() == "Finn"
     assert "Finn, " in browser.find_element(By.ID, "history-list").text
 
+    assert not browser.find_element(By.ID, "game-summary-overlay").is_displayed()
+
     history_button = browser.find_element(By.CSS_SELECTOR, "#history-list [data-history-game-id]")
     browser.find_element(By.ID, "winner-continue").click()
     _wait(browser).until(lambda d: not d.find_element(By.ID, "winner-overlay").is_displayed())
@@ -1238,6 +1240,23 @@ def test_winner_overlay_view_summary_shows_final_standings(live_server, browser)
     assert winner_overlay.is_displayed()
     browser.find_element(By.ID, "winner-continue").click()
     _wait(browser).until(lambda d: not d.find_element(By.ID, "winner-overlay").is_displayed())
+
+
+def test_180_turn_shows_five_second_fireworks(live_server, browser):
+    """Any scored 180 briefly shows a non-blocking fireworks celebration."""
+    browser.get(live_server)
+    for player_name in ("Max 180", "Opponent"):
+        add_player(browser, player_name)
+        _select_player_checkbox(browser, player_name)
+
+    _wait(browser).until(ec.element_to_be_clickable((By.ID, "choose-55by5"))).click()
+    _wait(browser).until(ec.visibility_of_element_located((By.ID, "live-panel")))
+
+    submit_standard_score_with_keypad(browser, 180)
+
+    fireworks_overlay = _wait(browser).until(ec.visibility_of_element_located((By.ID, "turn-fireworks-overlay")))
+    assert fireworks_overlay.is_displayed()
+    _wait(browser).until(ec.invisibility_of_element_located((By.ID, "turn-fireworks-overlay")))
 
 
 def test_55_by_5_team_game_can_complete_end_to_end(live_server, browser):
@@ -1844,11 +1863,25 @@ def test_english_cricket_game_can_complete_end_to_end(live_server, browser):
         ec.visibility_of_element_located((By.ID, "winner-overlay"))
     )
     assert winner_overlay.is_displayed()
-    assert browser.find_element(By.ID, "winner-name").text.strip() == "Team B"
+    assert browser.find_element(By.ID, "winner-name").text.strip() == "Cricket B"
+
+    summary = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
+    assert "Winner: Cricket B" in summary.text
+    rows = summary.find_elements(By.CSS_SELECTOR, ".cricket-summary-table tbody tr")
+    assert [[cell.text for cell in row.find_elements(By.TAG_NAME, "td")] for row in rows] == [
+        ["Cricket A", "20", "6"],
+        ["Cricket B", "25", "10"],
+    ]
+    assert summary.find_elements(By.CSS_SELECTOR, ".cricket-summary-table button, .cricket-summary-table input") == []
+    assert browser.execute_script(
+        "return arguments[0].getBoundingClientRect().right <= arguments[1].getBoundingClientRect().right",
+        summary.find_element(By.CSS_SELECTOR, ".cricket-summary-table"),
+        summary.find_element(By.ID, "game-summary-body"),
+    )
 
     history_text = browser.find_element(By.ID, "history-list").text
     assert "[English Cricket]" in history_text
-    assert "Team B, " in history_text
+    assert "Cricket B, " in history_text
 
 
 def test_english_cricket_shows_message_only_when_more_than_six_marks_selected(live_server, browser):
