@@ -60,7 +60,9 @@ For **Noughts and Crosses**, each game generates a fresh board of dart targets a
 - Halve It no-score entries are supported consistently across all rounds.
 - In-game help was updated to reflect current Halve It and Hi/Low behavior.
 - Added Killer with configurable lives, target-chasing scoring, and elimination play.
-- Verified with `pytest -q` (`175 passed`).
+- A 180 turn triggers a five-second fireworks celebration.
+- English Cricket opens a compact final score summary automatically; other game modes keep the manual summary action.
+- Docker runs the app with Gunicorn and binds to localhost by default; set credentials and the session secret before exposing it to a network.
 
 ## Requirements
 
@@ -107,11 +109,11 @@ Then open:
 
 <http://127.0.0.1:5010>
 
-Docker Compose already publishes the app on all network interfaces through host port `5010`, so other devices can use:
+Docker Compose binds to localhost by default. To expose it on your local network, set `APP_BIND_ADDRESS=0.0.0.0` in `.env` and configure a strong session secret and admin password first. Other devices can then use:
 
 `http://<your-machine-ip>:5010`
 
-Log in with the default admin credentials (`admin` / `admin`) and change the password via the User Administration panel.
+For a local-only first run without a `.env` file, the default admin credentials are `admin` / `admin`. Do not expose the app with these defaults.
 
 ### Configuration via environment variables
 
@@ -121,23 +123,29 @@ The app can load settings from a project-root `.env` file for both `python app.p
 APP_SECRET_KEY=replace-with-a-long-random-string
 APP_ADMIN_USERNAME=myadmin
 APP_ADMIN_PASSWORD=my-strong-password
+APP_BIND_ADDRESS=127.0.0.1
 APP_HOST=127.0.0.1
 APP_PORT=5000
+APP_DEBUG=false
+SESSION_COOKIE_SECURE=false
 APP_LOG_LEVEL=INFO
 ```
 
-`python app.py` reads this file via `python-dotenv`, and Docker Compose picks it up automatically.
+`python app.py` reads this file via `python-dotenv`. Docker Compose uses it for interpolation and passes the explicitly configured container variables through, including the credentials, session secret, and log level. `APP_HOST`, `APP_PORT`, and `APP_DEBUG` apply only when running `python app.py` directly.
 
 The supported variables are:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `APP_SECRET_KEY` | `change-me-before-going-live` | Flask session signing key — **must be changed** for any non-local deployment |
-| `APP_ADMIN_USERNAME` | `admin` | Bootstrap admin username (used only when no admin account exists yet) |
-| `APP_ADMIN_PASSWORD` | `admin` | Bootstrap admin password |
+| `APP_ADMIN_USERNAME` | `admin` | Username reconciled as the bootstrap admin at startup |
+| `APP_ADMIN_PASSWORD` | `admin` | Password applied to the configured admin username at startup |
+| `APP_BIND_ADDRESS` | `127.0.0.1` | Docker host bind address; use `0.0.0.0` only when intentionally exposing the app to your LAN |
 | `APP_HOST` | `127.0.0.1` | Host interface used by `python app.py`; set to `0.0.0.0` to expose the app on your LAN |
 | `APP_PORT` | `5000` | Port used by `python app.py` |
-| `APP_LOG_LEVEL` | `INFO` | Application and Werkzeug log level; `GET /api/players` polling requests are suppressed from access logs |
+| `APP_DEBUG` | `false` | Enables Flask's development debugger when running `python app.py`; never enable it on a network-facing instance |
+| `SESSION_COOKIE_SECURE` | `false` | Set to `true` when the app is served over HTTPS so browsers send session cookies only over secure connections |
+| `APP_LOG_LEVEL` | `INFO` | Application and server log level |
 
 Notes:
 
@@ -170,9 +178,9 @@ On first start (or whenever no admin account exists in the database) a bootstrap
 | Username | `admin` | `APP_ADMIN_USERNAME` |
 | Password | `admin` | `APP_ADMIN_PASSWORD` |
 
-Change the default password immediately after first login by creating a new admin account and deleting the default one, or by restarting the app with `APP_ADMIN_PASSWORD` set to a strong value (bootstrap only runs when **no admin exists**).
+At startup, the configured admin account is created if missing. If it already exists, its password is reset to `APP_ADMIN_PASSWORD` and its admin flag is enabled. Set a strong `APP_ADMIN_PASSWORD` before exposing the app, and keep it aligned with the password you intend to use after restarts.
 
-If the configured admin username already exists, startup will synchronize that user's password and admin flag from `APP_ADMIN_PASSWORD` / `APP_ADMIN_USERNAME`.
+Changing that account's password in the UI alone will not persist across an app restart unless you also update `APP_ADMIN_PASSWORD`.
 
 ### Secret key
 
@@ -208,7 +216,7 @@ Sessions expire after 30 minutes of inactivity. Logging out during an active gam
 11. In Live Game, use the on-screen keypad to enter the active player's score, or click board squares in Noughts and Crosses.
 12. Use `Submit Score`, `No Score`, or `Undo` as needed.
 13. Review completed games in Recent Games.
-14. When a game ends, use `View Final Summary` on the winner popup to see the final standings/scoreboard for the game, available for every game type.
+14. When a game ends, English Cricket opens its final score summary automatically. Use `View Final Summary` on the winner popup for other game types.
 
 Notes:
 

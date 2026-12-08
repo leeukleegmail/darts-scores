@@ -99,7 +99,8 @@ def log_unhandled_request_exception(sender: Flask, exception: Exception, **extra
     )
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.getenv("APP_SECRET_KEY", "change-this-secret-key")
+app.config["SECRET_KEY"] = os.getenv("APP_SECRET_KEY", "change-me-before-going-live")
+app.config["DEBUG"] = os.getenv("APP_DEBUG", "false").strip().lower() in {"1", "true", "yes", "on"}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
@@ -1330,4 +1331,4 @@ with app.app_context():
 if __name__ == "__main__":
     host = os.getenv("APP_HOST", "127.0.0.1")
     port = int(os.getenv("APP_PORT", os.getenv("PORT", "5000")))
-    app.run(debug=True, host=host, port=port)
+    app.run(debug=app.config["DEBUG"], host=host, port=port)
