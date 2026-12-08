@@ -985,10 +985,12 @@ def test_player_selection_panel_supports_search(live_server, browser):
 
 
 def test_stats_of_the_day_popup_shows_daily_stats_and_closes(live_server, browser):
-    """SOTP opens from player selection and handles empty and populated days."""
+    """SOTD opens from player selection and handles empty and populated days."""
     browser.get(live_server)
 
-    _wait(browser).until(ec.element_to_be_clickable((By.ID, "potd-open"))).click()
+    sotd_button = _wait(browser).until(ec.element_to_be_clickable((By.ID, "potd-open")))
+    assert sotd_button.text.strip() == "SOTD"
+    sotd_button.click()
     overlay = _wait(browser).until(ec.visibility_of_element_located((By.ID, "potd-overlay")))
     assert overlay.is_displayed()
     assert browser.find_element(By.ID, "potd-title").text.strip() == "Stats Of The Day"
