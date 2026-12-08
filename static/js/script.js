@@ -1874,6 +1874,9 @@ function winnerDisplayName(game, fallback = "Tie") {
 function inferHistoryTeamMembers(game, teamKey) {
   if (!game || game.team_mode !== "teams") return [];
   const ordered = [...(game.participants || [])].sort((a, b) => (a.position || 0) - (b.position || 0));
+  if (game.team_assignments) {
+    return ordered.filter((player) => game.team_assignments[String(player.id)] === teamKey);
+  }
   return ordered.filter((_, index) => (teamKey === "team_b" ? index % 2 === 1 : index % 2 === 0));
 }
 
@@ -3668,6 +3671,7 @@ async function loadHistory() {
     button.dataset.historyGameId = String(game.id);
     const names = game.participants.map((p) => p.name).join(" -> ");
     const placements = game.placements || [];
+    const standings = game.standings?.length ? game.standings : placements;
     const modeLabel = game.game_type_label || (game.game_type === "x01"
       ? "X01"
       : game.game_type === "english_cricket"
@@ -3690,7 +3694,13 @@ async function loadHistory() {
     const winnerEl = document.createElement("span");
     winnerEl.className = "place-1";
     winnerEl.textContent = winner;
-    const resultEl = placements.length > 1 ? placeNamesElement(placements) : winnerEl;
+    const displayStandings = standings.map((standing) => ({
+      ...standing,
+      name: standing.team_key
+        ? teamInitialsLabel(standing.name, inferHistoryTeamMembers(game, standing.team_key))
+        : standing.name,
+    }));
+    const resultEl = displayStandings.length > 1 ? placeNamesElement(displayStandings) : winnerEl;
     button.append(`[${modeLabel}] Game #${game.sequence_number}: `, resultEl, `, ${game.turn_count} turns. Order: ${names}`);
     li.appendChild(button);
     historyListEl.appendChild(li);

@@ -1236,6 +1236,12 @@ def test_winner_overlay_view_summary_shows_final_standings(live_server, browser)
     assert "55" in summary_scoreboard_rows[0].text
     assert "Summary Finn" in summary_scoreboard_rows[1].text
     assert [row.get_attribute("class") for row in summary_scoreboard_rows] == ["place-1", "place-2"]
+    recent_standings = browser.find_elements(
+        By.CSS_SELECTOR,
+        "#history-list .history-game-button .place-1, #history-list .history-game-button .place-2",
+    )
+    assert [entry.text for entry in recent_standings] == ["Summary Winner", "Summary Finn"]
+    assert [entry.get_attribute("class") for entry in recent_standings] == ["place-1", "place-2"]
 
     browser.find_element(By.ID, "game-summary-close").click()
     _wait(browser).until(lambda d: not d.find_element(By.ID, "game-summary-overlay").is_displayed())
@@ -1315,6 +1321,12 @@ def test_55_by_5_team_game_can_complete_end_to_end(live_server, browser):
     assert winner_overlay.is_displayed()
     assert browser.find_element(By.ID, "winner-name").text.strip() == "Red Arrows"
     assert "Red Arrows, " in browser.find_element(By.ID, "history-list").text
+    recent_standings = browser.find_elements(
+        By.CSS_SELECTOR,
+        "#history-list .history-game-button .place-1, #history-list .history-game-button .place-2",
+    )
+    assert [entry.text for entry in recent_standings] == ["Red Arrows", "Blue Rockets"]
+    assert [entry.get_attribute("class") for entry in recent_standings] == ["place-1", "place-2"]
 
     browser.find_element(By.ID, "winner-view-summary").click()
     summary = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
@@ -1550,6 +1562,11 @@ def test_x01_singles_game_can_complete_end_to_end(live_server, browser):
     assert "place-1" in rows[0].get_attribute("class")
     assert "place-2" in rows[1].get_attribute("class")
     assert "Winner:" not in summary.text
+    recent_standings = browser.find_elements(
+        By.CSS_SELECTOR,
+        "#history-list .history-game-button .place-1, #history-list .history-game-button .place-2",
+    )
+    assert [entry.text for entry in recent_standings] == ["Ava", "Bea"]
 
 
 def test_x01_turn_speech_announces_checkout_once(live_server, browser):
@@ -1931,6 +1948,11 @@ def test_english_cricket_game_can_complete_end_to_end(live_server, browser):
     history_text = browser.find_element(By.ID, "history-list").text
     assert "[English Cricket]" in history_text
     assert "Cricket B, " in history_text
+    recent_standings = browser.find_elements(
+        By.CSS_SELECTOR,
+        "#history-list .history-game-button .place-1, #history-list .history-game-button .place-2",
+    )
+    assert [entry.text for entry in recent_standings] == ["Cricket B", "Cricket A"]
 
 
 def test_english_cricket_shows_message_only_when_more_than_six_marks_selected(live_server, browser):

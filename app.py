@@ -56,6 +56,7 @@ from game_logic import (
     serialize_turns_for_game as serialize_turn_rows_for_game,
     team_label,
     decode_hi_low_turn_result,
+    parse_hi_low_state,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1213,6 +1214,81 @@ def quit_game(game_id: int):
     return jsonify({"ok": True})
 
 
+def build_history_standings(
+    game: Game,
+    participants: list[dict],
+    placements: list[dict],
+    scores: dict[int, int],
+) -> list[dict]:
+    names_by_id = {participant["id"]: participant["name"] for participant in participants}
+    assignments = parse_team_assignments(game.team_assignments)
+
+    if game.team_mode == "teams" and game.winner_team in {TEAM_A, TEAM_B}:
+        team_names = parse_team_names(game.team_names)
+        runner_up_team = TEAM_B if game.winner_team == TEAM_A else TEAM_A
+        return [
+            {
+                "id": team_key,
+                "team_key": team_key,
+                "name": team_label(team_key, team_names),
+                "place": place,
+            }
+            for team_key, place in ((game.winner_team, 1), (runner_up_team, 2))
+        ]
+
+    if placements:
+        return placements
+
+    winner_id = game.winner_player_id
+    if winner_id not in names_by_id:
+        return []
+
+    standings = [{"id": winner_id, "name": names_by_id[winner_id], "place": 1}]
+    runner_up_ids: list[int] = []
+    other_player_ids = [player_id for player_id in names_by_id if player_id != winner_id]
+
+    if game.game_type == "55by5" and other_player_ids:
+        best_score = max(scores.get(player_id, 0) for player_id in other_player_ids)
+        runner_up_ids = [player_id for player_id in other_player_ids if scores.get(player_id, 0) == best_score]
+    elif game.game_type == "x01" and other_player_ids:
+        state = parse_x01_state(
+            game.x01_state,
+            [participant["id"] for participant in participants],
+            assignments,
+            game.team_mode,
+        )
+        def x01_rank(player_id: int) -> tuple[int, int]:
+            key = str(player_id)
+            return (
+                int(state["legs_won"].get(key, 0)),
+                -int(state["remaining_scores"].get(key, state["starting_score"])),
+            )
+
+        best_rank = max(x01_rank(player_id) for player_id in other_player_ids)
+        runner_up_ids = [player_id for player_id in other_player_ids if x01_rank(player_id) == best_rank]
+    elif game.game_type == "english_cricket":
+        losing_team = TEAM_B if assignments.get(winner_id, TEAM_A) == TEAM_A else TEAM_A
+        runner_up_ids = [player_id for player_id in other_player_ids if assignments.get(player_id) == losing_team]
+    elif game.game_type == "hi_low":
+        state = parse_hi_low_state(
+            game.hi_low_state,
+            [participant["id"] for participant in participants],
+            assignments,
+            game.team_mode,
+        )
+        eliminated = [player_id for player_id in state["eliminated_players"] if player_id != winner_id]
+        if eliminated:
+            runner_up_ids = [eliminated[-1]]
+    elif game.game_type == "noughts_and_crosses":
+        runner_up_ids = other_player_ids
+
+    standings.extend(
+        {"id": player_id, "name": names_by_id[player_id], "place": 2}
+        for player_id in runner_up_ids
+    )
+    return standings
+
+
 @app.get("/api/games/history")
 def games_history():
     limit = request.args.get("limit", default=20, type=int)
@@ -1235,11 +1311,11 @@ def games_history():
         for player in Player.query.filter(Player.id.in_(winner_player_ids)).all():
             winner_names[player.id] = player.name
 
-    halve_it_scores: dict[int, dict[int, int]] = {}
-    halve_it_game_ids = [g.id for g in games if g.game_type == "halve_it"]
-    if halve_it_game_ids:
-        for row in GameScore.query.filter(GameScore.game_id.in_(halve_it_game_ids)).all():
-            halve_it_scores.setdefault(row.game_id, {})[row.player_id] = row.fives
+    scores_by_game: dict[int, dict[int, int]] = {}
+    game_ids = [game.id for game in games]
+    if game_ids:
+        for row in GameScore.query.filter(GameScore.game_id.in_(game_ids)).all():
+            scores_by_game.setdefault(row.game_id, {})[row.player_id] = row.fives
 
     result = []
     for index, game in enumerate(games):
@@ -1254,7 +1330,7 @@ def games_history():
             killer_state = parse_killer_state(game.killer_state, [p["id"] for p in participants])
             places = places_from_order(killer_placements(game, killer_state))
         elif game.game_type == "halve_it":
-            places = halve_it_places(game, halve_it_scores.get(game.id, {}))
+            places = halve_it_places(game, scores_by_game.get(game.id, {}))
         names_by_id = {p["id"]: p["name"] for p in participants}
         placed_players = sorted(
             (
@@ -1263,6 +1339,12 @@ def games_history():
                 if pid in names_by_id
             ),
             key=lambda entry: entry["place"],
+        )
+        standings = build_history_standings(
+            game,
+            participants,
+            placed_players,
+            scores_by_game.get(game.id, {}),
         )
 
         result.append(
@@ -1281,6 +1363,9 @@ def games_history():
                 "turn_count": turn_count,
                 "participants": participants,
                 "placements": placed_players,
+                "standings": standings,
+                "team_assignments": {str(key): value for key, value in parse_team_assignments(game.team_assignments).items()},
+                "team_names": parse_team_names(game.team_names),
             }
         )
 

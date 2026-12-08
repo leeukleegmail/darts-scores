@@ -263,17 +263,21 @@ def test_bust_when_exceeding_55(client):
 
 def test_game_history_persists(client):
     p1 = add_player(client, "P1")
-    game = client.post("/api/games", json={"ordered_player_ids": [p1]}).get_json()["game"]
+    p2 = add_player(client, "P2")
+    game = client.post("/api/games", json={"ordered_player_ids": [p1, p2]}).get_json()["game"]
 
-    # 11 turns of 25 (5 fives each) = 55 fives exactly -> game finishes
-    for _ in range(11):
+    # Ten scoring turns plus a final winning turn; P2 finishes with 0 fives.
+    for _ in range(10):
         client.post(f"/api/games/{game['id']}/turn", json={"player_id": p1, "total_points": 25})
+        client.post(f"/api/games/{game['id']}/turn", json={"player_id": p2, "total_points": 0})
+    client.post(f"/api/games/{game['id']}/turn", json={"player_id": p1, "total_points": 25})
 
     history = client.get("/api/games/history?limit=10")
     assert history.status_code == 200
     games = history.get_json()
     assert len(games) == 1
     assert games[0]["winner_player_id"] == p1
+    assert [(entry["id"], entry["place"]) for entry in games[0]["standings"]] == [(p1, 1), (p2, 2)]
 
 
 def test_quit_active_game(client):
