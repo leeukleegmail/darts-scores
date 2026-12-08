@@ -506,7 +506,10 @@ function prioritizeSummaryWinnerRows(root, game) {
       const fragment = document.createDocumentFragment();
       placed.forEach((player) => {
         const row = rows.find((r) => r.cells[0]?.textContent.trim() === player.name);
-        if (row) fragment.appendChild(row);
+        if (row) {
+          row.classList.add(`place-${player.place}`);
+          fragment.appendChild(row);
+        }
       });
       tbody.insertBefore(fragment, tbody.firstChild);
       return;
@@ -524,10 +527,14 @@ function prioritizeSummaryWinnerRows(root, game) {
     if (winnerTeamIndex < 0) return;
 
     const winnerRows = [rows[winnerTeamIndex]];
+    winnerRows[0].classList.add("place-1");
     for (let index = winnerTeamIndex + 1; index < rows.length; index += 1) {
       if (rows[index].classList.contains("team-header-row")) break;
       winnerRows.push(rows[index]);
     }
+
+    const runnerUpTeamRow = rows.find((row) => row.classList.contains("team-header-row") && row !== rows[winnerTeamIndex]);
+    runnerUpTeamRow?.classList.add("place-2");
 
     const fragment = document.createDocumentFragment();
     winnerRows.forEach((row) => fragment.appendChild(row));
@@ -540,7 +547,50 @@ function prioritizeSummaryWinnerRows(root, game) {
   const winnerRow = rows.find((row) =>
     !row.classList.contains("team-header-row") && row.cells[0]?.textContent.trim() === winner.name
   );
-  if (winnerRow) tbody.insertBefore(winnerRow, tbody.firstChild);
+  if (!winnerRow) return;
+
+  winnerRow.classList.add("place-1");
+  let runnerUp = null;
+  if (game.game_type === "55by5") {
+    runnerUp = game.players
+      .filter((player) => player.id !== winner.id)
+      .sort((left, right) => right.fives - left.fives)[0];
+  } else if (game.game_type === "x01") {
+    runnerUp = game.players
+      .filter((player) => player.id !== winner.id)
+      .sort((left, right) => left.x01_remaining - right.x01_remaining)[0];
+  } else if (game.game_type === "hi_low") {
+    const eliminated = game.hi_low_state?.eliminated_players || [];
+    const runnerUpId = eliminated[eliminated.length - 1];
+    runnerUp = game.players.find((player) => player.id === runnerUpId);
+  }
+
+  let runnerUpRow = null;
+  if (runnerUp) {
+    runnerUpRow = rows.find((row) =>
+      !row.classList.contains("team-header-row") && row.cells[0]?.textContent.trim() === runnerUp.name
+    );
+    runnerUpRow?.classList.add("place-2");
+  }
+  tbody.insertBefore(winnerRow, tbody.firstChild);
+  if (runnerUpRow) tbody.insertBefore(runnerUpRow, winnerRow.nextSibling);
+}
+
+function cricketWinnerTeamKey(game) {
+  if (game.winner_team === "team_a" || game.winner_team === "team_b") {
+    return game.winner_team;
+  }
+
+  const winnerPlayer = game.players?.find(
+    (player) => String(player.id) === String(game.winner_player_id),
+  );
+  if (!winnerPlayer) return null;
+
+  const assignedTeam = winnerPlayer.team || game.team_assignments?.[String(winnerPlayer.id)];
+  if (assignedTeam === "team_a" || assignedTeam === "team_b") return assignedTeam;
+
+  const orderedIndex = game.players.findIndex((player) => player.id === winnerPlayer.id);
+  return orderedIndex === 1 ? "team_b" : orderedIndex === 0 ? "team_a" : null;
 }
 
 function showGameSummaryOverlay() {
@@ -548,14 +598,6 @@ function showGameSummaryOverlay() {
   if (!gameSummaryOverlayEl || !gameSummaryBodyEl || !game) return;
 
   gameSummaryBodyEl.innerHTML = "";
-
-  const winnerName = winnerDisplayName(game, "Tie");
-  if (placedPlayersInOrder(game).length <= 1) {
-    const winnerLine = document.createElement("p");
-    winnerLine.className = "game-summary-winner";
-    winnerLine.textContent = `Winner: ${winnerName}`;
-    gameSummaryBodyEl.appendChild(winnerLine);
-  }
 
   if (game.game_type === "english_cricket") {
     const table = document.createElement("table");
@@ -573,12 +615,14 @@ function showGameSummaryOverlay() {
     const tbody = document.createElement("tbody");
     const grouped = groupPlayersByTeam(game.players || []);
     const cricketState = game.cricket_state || {};
-    ["team_a", "team_b"].forEach((teamKey) => {
+    const winnerTeamKey = cricketWinnerTeamKey(game);
+    const teamOrder = winnerTeamKey
+      ? [winnerTeamKey, oppositeTeam(winnerTeamKey)]
+      : ["team_a", "team_b"];
+    teamOrder.forEach((teamKey, index) => {
       const teamInfo = getCricketTeamInfo(game, teamKey, grouped, teamKey === "team_b" ? 1 : 0);
       const row = document.createElement("tr");
-      const isWinner = game.winner_team === teamKey
-        || grouped[teamKey].some((player) => player.id === game.winner_player_id);
-      if (isWinner) row.classList.add("active-row");
+      if (winnerTeamKey) row.classList.add(index === 0 ? "place-1" : "place-2");
 
       const side = document.createElement("td");
       side.textContent = teamInfo.roleName;
@@ -1799,7 +1843,22 @@ function teamInitialsLabel(teamName, members) {
 
 function winnerDisplayName(game, fallback = "Tie") {
   if (!game) return fallback;
-  const winnerPlayerName = game.players.find((p) => p.id === game.winner_player_id)?.name || null;
+  const winnerPlayer = game.players.find((player) => String(player.id) === String(game.winner_player_id));
+  const winnerPlayerName = winnerPlayer?.name || null;
+  if (game.game_type === "english_cricket" && game.team_mode !== "teams") {
+    if (winnerPlayerName) return winnerPlayerName;
+
+    const winnerTeamKey = cricketWinnerTeamKey(game);
+    if (winnerTeamKey) {
+      const grouped = groupPlayersByTeam(game.players || []);
+      return getCricketTeamInfo(
+        game,
+        winnerTeamKey,
+        grouped,
+        winnerTeamKey === "team_b" ? 1 : 0,
+      ).roleName;
+    }
+  }
   const baseWinnerName = game.team_mode === "teams"
     ? (game.winner_team_name || winnerPlayerName || fallback)
     : (winnerPlayerName || game.winner_team_name || fallback);

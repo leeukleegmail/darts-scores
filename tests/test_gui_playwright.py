@@ -117,6 +117,7 @@ def test_halve_it_standard_game_can_complete_end_to_end(live_server, browser):
         if round_number < 9:
             _wait(browser).until(
                 ec.text_to_be_present_in_element(
+
                     (By.ID, "active-game-meta"),
                     f"Round {round_number + 1}",
                 )
@@ -1121,10 +1122,11 @@ def test_55_by_5_individual_game_can_complete_end_to_end(live_server, browser):
 
     browser.find_element(By.CSS_SELECTOR, "#history-list [data-history-game-id]").click()
     summary_overlay = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
-    assert "Winner: Finn" in summary_overlay.text
+    assert "Winner:" not in summary_overlay.text
     summary_scoreboard_rows = browser.find_elements(By.CSS_SELECTOR, "#game-summary-body table tbody tr")
     assert len(summary_scoreboard_rows) == 1
     assert "55" in summary_scoreboard_rows[0].text
+    assert "place-1" in summary_scoreboard_rows[0].get_attribute("class")
     browser.find_element(By.ID, "game-summary-close").click()
     _wait(browser).until(lambda d: not d.find_element(By.ID, "game-summary-overlay").is_displayed())
     _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "hero-title"), "Set Up Your Darts Game"))
@@ -1227,12 +1229,13 @@ def test_winner_overlay_view_summary_shows_final_standings(live_server, browser)
 
     summary_overlay = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
     assert summary_overlay.is_displayed()
-    assert "Winner: Summary Winner" in browser.find_element(By.ID, "game-summary-overlay").text
+    assert "Winner:" not in summary_overlay.text
     summary_scoreboard_rows = browser.find_elements(By.CSS_SELECTOR, "#game-summary-body table tbody tr")
     assert len(summary_scoreboard_rows) == 2
     assert "Summary Winner" in summary_scoreboard_rows[0].text
     assert "55" in summary_scoreboard_rows[0].text
     assert "Summary Finn" in summary_scoreboard_rows[1].text
+    assert [row.get_attribute("class") for row in summary_scoreboard_rows] == ["place-1", "place-2"]
 
     browser.find_element(By.ID, "game-summary-close").click()
     _wait(browser).until(lambda d: not d.find_element(By.ID, "game-summary-overlay").is_displayed())
@@ -1312,6 +1315,18 @@ def test_55_by_5_team_game_can_complete_end_to_end(live_server, browser):
     assert winner_overlay.is_displayed()
     assert browser.find_element(By.ID, "winner-name").text.strip() == "Red Arrows"
     assert "Red Arrows, " in browser.find_element(By.ID, "history-list").text
+
+    browser.find_element(By.ID, "winner-view-summary").click()
+    summary = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
+    assert "Winner:" not in summary.text
+    team_rows = summary.find_elements(By.CSS_SELECTOR, "table tbody tr.team-header-row")
+    assert [row.find_element(By.TAG_NAME, "td").text.strip() for row in team_rows] == [
+        "Red Arrows",
+        "Blue Rockets",
+    ]
+    assert [row.get_attribute("class") for row in team_rows] == ["team-header-row place-1", "team-header-row place-2"]
+    browser.find_element(By.ID, "game-summary-close").click()
+    _wait(browser).until(ec.invisibility_of_element_located((By.ID, "game-summary-overlay")))
 
     browser.find_element(By.ID, "winner-continue").click()
     _wait(browser).until(lambda d: not d.find_element(By.ID, "winner-overlay").is_displayed())
@@ -1433,6 +1448,14 @@ def test_hi_low_solo_game_can_complete_end_to_end_with_eliminations(live_server,
     assert winner_overlay.is_displayed()
     assert browser.find_element(By.ID, "winner-name").text.strip() == "Bea"
 
+    browser.find_element(By.ID, "winner-view-summary").click()
+    summary = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
+    rows = summary.find_elements(By.CSS_SELECTOR, "table tbody tr")
+    assert [row.find_element(By.TAG_NAME, "td").text.strip() for row in rows[:2]] == ["Bea", "Cal"]
+    assert "place-1" in rows[0].get_attribute("class")
+    assert "place-2" in rows[1].get_attribute("class")
+    assert "Winner:" not in summary.text
+
 
 def test_hi_low_first_to_two_requires_two_leg_wins_end_to_end(live_server, browser):
     """Hi/Low first-to format does not finish until the configured leg target is reached."""
@@ -1503,11 +1526,15 @@ def test_hi_low_team_game_can_finish_by_team_survival(live_server, browser):
 def test_x01_singles_game_can_complete_end_to_end(live_server, browser):
     """A solo X01 game can play through checkout and show the winner overlay."""
     browser.get(live_server)
-    start_x01_game(browser, ["Ava"], starting_score="101")
+    start_x01_game(browser, ["Ava", "Bea"], starting_score="101")
 
     submit_standard_score_with_keypad(browser, 60)
 
     _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "scoreboard"), "41"))
+    _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "turn-player-name"), "Bea"))
+    submit_standard_score_with_keypad(browser, 0)
+    wait_for_turn_count(browser, 2)
+    _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "turn-player-name"), "Ava"))
     _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "x01-checkout-hint"), "9 D16"))
 
     submit_standard_score_with_keypad(browser, 41)
@@ -1515,6 +1542,14 @@ def test_x01_singles_game_can_complete_end_to_end(live_server, browser):
     winner_overlay = _wait(browser).until(ec.visibility_of_element_located((By.ID, "winner-overlay")))
     assert winner_overlay.is_displayed()
     assert browser.find_element(By.ID, "winner-name").text.strip() == "Ava"
+
+    browser.find_element(By.ID, "winner-view-summary").click()
+    summary = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
+    rows = summary.find_elements(By.CSS_SELECTOR, "table tbody tr")
+    assert [row.find_element(By.TAG_NAME, "td").text.strip() for row in rows] == ["Ava", "Bea"]
+    assert "place-1" in rows[0].get_attribute("class")
+    assert "place-2" in rows[1].get_attribute("class")
+    assert "Winner:" not in summary.text
 
 
 def test_x01_turn_speech_announces_checkout_once(live_server, browser):
@@ -1868,18 +1903,30 @@ def test_english_cricket_game_can_complete_end_to_end(live_server, browser):
     assert browser.find_element(By.ID, "winner-name").text.strip() == "Cricket B"
 
     summary = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
-    assert "Winner: Cricket B" in summary.text
+    assert "Winner:" not in summary.text
     rows = summary.find_elements(By.CSS_SELECTOR, ".cricket-summary-table tbody tr")
     assert [[cell.text for cell in row.find_elements(By.TAG_NAME, "td")] for row in rows] == [
-        ["Cricket A", "20", "6"],
         ["Cricket B", "25", "10"],
+        ["Cricket A", "20", "6"],
     ]
+    assert [row.get_attribute("class") for row in rows] == ["place-1", "place-2"]
     assert summary.find_elements(By.CSS_SELECTOR, ".cricket-summary-table button, .cricket-summary-table input") == []
     assert browser.execute_script(
         "return arguments[0].getBoundingClientRect().right <= arguments[1].getBoundingClientRect().right",
         summary.find_element(By.CSS_SELECTOR, ".cricket-summary-table"),
         summary.find_element(By.ID, "game-summary-body"),
     )
+    assert browser.execute_script(
+        "return winnerDisplayName(arguments[0])",
+        {
+            "game_type": "english_cricket",
+            "team_mode": "solo",
+            "winner_team": "team_b",
+            "winner_player_id": None,
+            "team_names": {"team_a": "Team A", "team_b": "Team B"},
+            "players": [{"id": 1, "name": "Anne"}, {"id": 2, "name": "Lee"}],
+        },
+    ) == "Lee"
 
     history_text = browser.find_element(By.ID, "history-list").text
     assert "[English Cricket]" in history_text

@@ -2553,12 +2553,6 @@ td {
   overflow-wrap: anywhere;
 }
 
-.game-summary-winner {
-  margin: 0 0 0.75rem;
-  font-weight: 700;
-  color: #ffd93d;
-}
-
 /* Keypad and target/score share the screen side by side: use the extra space. */
 @media (min-width: 641px) {
   .round-target-turn-pill span {
