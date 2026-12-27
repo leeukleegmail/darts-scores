@@ -2010,6 +2010,15 @@ def test_x01_previous_scores_use_two_columns_and_remain_scrollable(live_server, 
     assert first["y"] - (name["y"] + name["height"]) >= 16
     assert first["y"] == second["y"] and first["x"] < second["x"]
     assert third["y"] > first["y"] and third["x"] == first["x"]
+    score_bounds = scores.bounding_box()
+    assert abs((score_bounds["x"] + score_bounds["width"] / 2) - (name["x"] + name["width"] / 2)) <= 1
+    assert items.evaluate_all("""elements => elements.every(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const text = range.getBoundingClientRect();
+        const cell = element.getBoundingClientRect();
+        return Math.abs((text.left + text.width / 2) - (cell.left + cell.width / 2)) <= 1;
+    })""")
     assert items.evaluate_all("(els) => els.every(el => el.scrollWidth <= el.clientWidth)")
     if viewport[0] <= 390:
         assert scores.evaluate("(el) => el.scrollHeight > el.clientHeight")

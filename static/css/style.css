@@ -1251,6 +1251,7 @@ button:hover {
   padding: 0;
   overflow-y: auto;
   list-style: none;
+  text-align: center;
   color: #fff;
   font: 700 clamp(1.5rem, 2.5vw, 2rem) / 1.15 "Cabin Sketch", Chalkduster, cursive;
   text-shadow: 0 0 1px rgba(255, 255, 255, 0.45);
