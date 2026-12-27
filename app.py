@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import logging
 import os
@@ -772,7 +772,19 @@ def get_player_stats(player_id: int):
 @app.get("/api/games/potd")
 def get_player_of_the_day():
     today = datetime.now(timezone.utc).date()
-    day_start = datetime.combine(today, datetime.min.time(), tzinfo=timezone.utc)
+    date_param = request.args.get("date")
+    if date_param is None:
+        selected_date = today
+    else:
+        try:
+            selected_date = date.fromisoformat(date_param)
+        except ValueError:
+            return jsonify({"error": "Date must be in YYYY-MM-DD format."}), 400
+        if selected_date.isoformat() != date_param:
+            return jsonify({"error": "Date must be in YYYY-MM-DD format."}), 400
+        if not today - timedelta(days=29) <= selected_date <= today:
+            return jsonify({"error": "Date must be within the last 30 UTC days."}), 400
+    day_start = datetime.combine(selected_date, datetime.min.time(), tzinfo=timezone.utc)
     day_end = day_start + timedelta(days=1)
     games = (
         Game.query
@@ -873,7 +885,7 @@ def get_player_of_the_day():
 
     return jsonify(
         {
-            "date": today.isoformat(),
+            "date": selected_date.isoformat(),
             "games_played": len(games),
             "players": ranked_players,
             "top_player_ids": top_player_ids,

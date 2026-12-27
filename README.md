@@ -220,6 +220,7 @@ Sessions expire after 30 minutes of inactivity. Logging out during an active gam
 
 Notes:
 
+- **SOTD** shows statistics for today and the previous 29 UTC days. Use the date arrows to browse days; games are grouped by their start date.
 - Each signed-in user can have one active game at a time.
 - Different users can run games concurrently in separate sessions.
 - Player deletion is blocked if that player is in the active game.
@@ -345,6 +346,7 @@ Main routes exposed by the Flask app:
 - `PUT /api/players/<player_id>` -> rename player
 - `DELETE /api/players/<player_id>` -> delete player (if not in active game)
 - `GET /api/games/active` -> current user's active game state
+- `GET /api/games/potd` -> daily statistics; optional `date=YYYY-MM-DD` selects one of the last 30 UTC days
 - `POST /api/games` -> create game from ordered player ids (supports `game_type`, `team_mode`, `team_assignments`, `team_names`, `starting_batting_team`, `x01_starting_score`, `x01_match_type`, `x01_legs_value`, `x01_starting_entity`, `halve_it_variant`, `hi_low_use_custom`, `hi_low_low`, `hi_low_high`)
 - `POST /api/games/<game_id>/turn` -> submit one turn total value
 - `DELETE /api/games/<game_id>/turn` -> undo the most recent turn

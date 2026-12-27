@@ -1,4 +1,5 @@
 
+from datetime import datetime, timedelta, timezone
 import sys
 import pytest
 from playwright.sync_api import Error as PlaywrightError
@@ -459,6 +460,115 @@ def test_active_game_hides_select_game_panel_and_change_game_button(live_server,
 
     assert browser.find_elements(By.ID, "change-game") == []
     assert not browser.find_element(By.ID, "game-selection-panel").is_displayed()
+
+
+@pytest.mark.parametrize("viewport", [(1366, 768), (1024, 768), (390, 844)])
+@pytest.mark.parametrize("game_type", ["x01", "55by5"])
+def test_scoring_controls_fit_viewport_during_play(live_server, browser, viewport, game_type):
+    browser.page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
+    browser.get(live_server)
+    if game_type == "x01":
+        start_x01_game(browser, ["Ava", "Bea"], starting_score="101", legs_value=3)
+    else:
+        start_single_player_game(browser, "Ava")
+    browser.page.evaluate("window.scrollTo(0, 0)")
+
+    def controls_fit():
+        return browser.page.evaluate("""() => {
+            const input = document.querySelector('#turn-total').getBoundingClientRect();
+            const keypad = document.querySelector('#standard-score-keypad').getBoundingClientRect();
+            return input.top >= 0 && keypad.bottom <= window.innerHeight;
+        }""")
+
+    assert not browser.find_element(By.ID, "admin-panel").is_displayed()
+    assert controls_fit()
+    for turn_count in range(1, 4):
+        submit_standard_score_with_keypad(browser, 60 if turn_count <= 2 else 0)
+        wait_for_turn_count(browser, turn_count)
+        assert controls_fit()
+        assert browser.page.evaluate("window.scrollY") == 0
+    if game_type == "x01" and viewport[0] == 390:
+        for turn_count in range(4, 12):
+            browser.find_element(By.ID, "no-score").click()
+            wait_for_turn_count(browser, turn_count)
+            assert controls_fit()
+    key = browser.page.locator("#standard-score-keypad [data-keypad-value='1']").bounding_box()
+    assert key["width"] >= 44 and key["height"] >= 44
+
+
+@pytest.mark.parametrize("viewport", [(1024, 768), (390, 844)])
+def test_large_scoreboard_scrolls_without_pushing_keypad_offscreen(live_server, browser, viewport):
+    browser.page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
+    browser.get(live_server)
+    start_x01_game(
+        browser, ["Ava", "Bea", "Cal", "Dee", "Eli", "Fay", "Gus", "Hal", "Ian", "Jay"],
+        starting_score="501",
+    )
+    browser.page.evaluate("window.scrollTo(0, 0)")
+    scoreboard = browser.page.locator("#live-panel .scoreboard-scroll")
+    assert scoreboard.evaluate("(el) => el.scrollHeight > el.clientHeight")
+    assert browser.page.locator("#standard-score-keypad").bounding_box()["y"] + browser.page.locator(
+        "#standard-score-keypad"
+    ).bounding_box()["height"] <= viewport[1]
+    scoreboard.evaluate("(el) => el.scrollTop = el.scrollHeight")
+    assert scoreboard.evaluate("(el) => el.scrollTop") > 0
+
+
+def test_admin_panel_returns_after_quitting_game(live_server, browser):
+    browser.get(live_server)
+    assert browser.find_element(By.ID, "admin-panel").is_displayed()
+    start_single_player_game(browser, "Ava")
+    assert not browser.find_element(By.ID, "admin-panel").is_displayed()
+    browser.page.evaluate("window.confirm = () => true")
+    browser.find_element(By.ID, "quit-game").click()
+    _wait(browser).until(ec.visibility_of_element_located((By.ID, "setup-panel")))
+    assert browser.find_element(By.ID, "admin-panel").is_displayed()
+
+
+@pytest.mark.parametrize("viewport", [(1366, 768), (390, 844)])
+def test_cricket_active_entry_fits_viewport(live_server, browser, viewport):
+    browser.page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
+    browser.get(live_server)
+    start_cricket_game(browser, "Ava", "Bea")
+    browser.page.evaluate("window.scrollTo(0, 0)")
+
+    def visible_in_viewport(selector):
+        return browser.page.locator(selector).evaluate(
+            "(el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }"
+        )
+
+    assert visible_in_viewport("#cricket-submit-bowling")
+    submit_cricket_wickets(browser, 0)
+    _wait(browser).until(lambda d: d.find_element(By.ID, "cricket-batting-total").is_enabled())
+    assert visible_in_viewport("#cricket-batting-total")
+    assert visible_in_viewport("#cricket-batting-keypad")
+
+
+def test_cricket_second_innings_entry_fits_phone(live_server, browser):
+    browser.page.set_viewport_size({"width": 390, "height": 844})
+    browser.get(live_server)
+    start_cricket_game(browser, "Ava", "Bea")
+    submit_cricket_wickets(browser, 6)
+    _wait(browser).until(lambda d: d.find_element(By.ID, "cricket-batting-total").is_enabled())
+    submit_cricket_score_with_keypad(browser, 60)
+    _wait(browser).until(lambda d: d.find_element(By.ID, "cricket-submit-bowling").is_enabled())
+    submit_cricket_wickets(browser, 4)
+    _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "cricket-batting-panel"), "TARGET"))
+    submit_cricket_wickets(browser, 0)
+    _wait(browser).until(lambda d: d.find_element(By.ID, "cricket-batting-total").is_enabled())
+    browser.page.evaluate("window.scrollTo(0, 0)")
+    assert browser.page.locator("#cricket-batting-keypad").evaluate(
+        "(el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }"
+    )
+
+
+def test_small_screen_can_scroll_to_score_controls(live_server, browser):
+    browser.page.set_viewport_size({"width": 320, "height": 568})
+    browser.get(live_server)
+    start_x01_game(browser, ["Ava", "Bea"], starting_score="101", legs_value=3)
+    submit_standard_score_with_keypad(browser, 60)
+    wait_for_turn_count(browser, 1)
+    assert browser.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_55_by_5_onscreen_keypad_can_submit_a_score(live_server, browser):
@@ -1089,6 +1199,87 @@ def test_stats_of_the_day_popup_shows_daily_stats_and_closes(live_server, browse
     assert browser.find_element(By.CSS_SELECTOR, ".potd-records").text.find("75") >= 0
     assert "50" in browser.find_element(By.CSS_SELECTOR, ".potd-records").text
     assert "No record yet" in browser.find_element(By.CSS_SELECTOR, ".potd-records").text
+
+
+def test_stats_of_the_day_browses_the_last_30_days(live_server, browser):
+    app_module = sys.modules["app"]
+    today = datetime.now(timezone.utc)
+    with app_module.app.app_context():
+        for name, when in (("Today Player", today), ("Yesterday Player", today - timedelta(days=1))):
+            player = app_module.Player(name=name)
+            app_module.db.session.add(player)
+            app_module.db.session.flush()
+            game = app_module.Game(
+                status="finished", game_type="55by5", winner_player_id=player.id,
+                started_at=when, finished_at=when,
+            )
+            app_module.db.session.add(game)
+            app_module.db.session.flush()
+            app_module.db.session.add(
+                app_module.GamePlayerOrder(game_id=game.id, player_id=player.id, position=0)
+            )
+        app_module.db.session.commit()
+
+    browser.page.set_viewport_size({"width": 390, "height": 844})
+    browser.get(live_server)
+    browser.find_element(By.ID, "potd-open").click()
+    page = browser.page
+    content = page.locator("#potd-content")
+    content.get_by_text("Today Player", exact=False).wait_for()
+    newer = page.locator("#potd-newer")
+    older = page.locator("#potd-older")
+    assert newer.is_hidden()
+    assert older.is_visible()
+
+    older.click()
+    content.get_by_text("Yesterday Player", exact=False).wait_for()
+    assert newer.is_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert "Today Player" not in page.locator("#potd-content").inner_text()
+    newer.click()
+    content.get_by_text("Today Player", exact=False).wait_for()
+    assert newer.is_hidden()
+    older.click()
+    content.get_by_text("Yesterday Player", exact=False).wait_for()
+    older.click()
+    page.get_by_text("No completed games on this day.").wait_for()
+    for _ in range(27):
+        older.click()
+    _wait(browser).until(lambda _: older.is_hidden())
+    assert newer.is_visible()
+    expected_date = (today - timedelta(days=29)).date().isoformat()
+    assert page.locator("#potd-date").inner_text() == page.evaluate(
+        """date => new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, {
+            year: "numeric", month: "long", day: "numeric", timeZone: "UTC"
+        })""",
+        expected_date,
+    )
+
+    newer.click()
+    _wait(browser).until(lambda _: older.is_visible())
+    browser.find_element(By.ID, "potd-close").click()
+    browser.find_element(By.ID, "potd-open").click()
+    content.get_by_text("Today Player", exact=False).wait_for()
+    assert newer.is_hidden()
+
+
+def test_stats_of_the_day_navigation_shows_fetch_errors_and_allows_retry(live_server, browser):
+    browser.get(live_server)
+    page = browser.page
+    page.locator("#potd-open").click()
+    page.get_by_text("No completed games today yet.").wait_for()
+    today_label = page.locator("#potd-date").inner_text()
+    page.route("**/api/games/potd?date=*", lambda route: route.fulfill(
+        status=500, json={"error": "Unable to load daily statistics."}
+    ))
+    page.locator("#potd-older").click()
+    page.get_by_text("Unable to load daily statistics.").wait_for()
+    assert page.locator("#potd-date").inner_text() == today_label
+    assert page.locator("#potd-newer").is_hidden()
+    page.unroute("**/api/games/potd?date=*")
+    page.locator("#potd-older").click()
+    page.get_by_text("No completed games on this day.").wait_for()
+    assert page.locator("#potd-newer").is_visible()
 
 
 def test_player_manager_supports_search_and_stats_overlay_stacks_above(live_server, browser):

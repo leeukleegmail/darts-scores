@@ -54,6 +54,11 @@ const potdOpenEl = document.getElementById("potd-open");
 const potdCloseEl = document.getElementById("potd-close");
 const potdDateEl = document.getElementById("potd-date");
 const potdContentEl = document.getElementById("potd-content");
+const potdNewerEl = document.getElementById("potd-newer");
+const potdOlderEl = document.getElementById("potd-older");
+let potdToday = null;
+let potdSelectedDate = null;
+let potdRequestId = 0;
 const playerSelectionSearchEl = document.getElementById("player-selection-search");
 const playerManagerSearchEl = document.getElementById("player-manager-search");
 const selectablePlayersEl = document.getElementById("selectable-players");
@@ -1546,7 +1551,9 @@ function renderPlayerOfTheDay(data) {
   if (!data.games_played) {
     const empty = document.createElement("p");
     empty.className = "hint potd-empty";
-    empty.textContent = "No completed games today yet.";
+    empty.textContent = data.date === potdToday
+      ? "No completed games today yet."
+      : "No completed games on this day.";
     potdContentEl.appendChild(empty);
   } else {
     const tableWrap = document.createElement("div");
@@ -1601,17 +1608,46 @@ function renderPlayerOfTheDay(data) {
   potdContentEl.appendChild(recordGrid);
 }
 
-async function openPlayerOfTheDay() {
-  if (!potdOverlayEl || !potdDateEl || !potdContentEl) return;
-  potdOverlayEl.classList.add("visible");
-  potdDateEl.textContent = "Loading today's results...";
-  potdContentEl.innerHTML = "";
+function shiftPotdDate(dateString, days) {
+  const date = new Date(`${dateString}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+async function loadPlayerOfTheDay(date = null) {
+  if (!potdDateEl || !potdContentEl || !potdNewerEl || !potdOlderEl) return;
+  const requestId = ++potdRequestId;
+  potdNewerEl.disabled = true;
+  potdOlderEl.disabled = true;
+  potdContentEl.textContent = "Loading results...";
   try {
-    const data = await api("/api/games/potd");
+    const data = await api(date ? `/api/games/potd?date=${encodeURIComponent(date)}` : "/api/games/potd");
+    if (requestId !== potdRequestId) return;
+    if (!date) potdToday = data.date;
+    potdSelectedDate = data.date;
+    potdNewerEl.hidden = potdSelectedDate === potdToday;
+    potdOlderEl.hidden = potdSelectedDate === shiftPotdDate(potdToday, -29);
     renderPlayerOfTheDay(data);
   } catch (err) {
+    if (requestId !== potdRequestId) return;
     potdContentEl.textContent = err.message;
+  } finally {
+    if (requestId === potdRequestId) {
+      potdNewerEl.disabled = false;
+      potdOlderEl.disabled = false;
+    }
   }
+}
+
+async function openPlayerOfTheDay() {
+  if (!potdOverlayEl || !potdDateEl || !potdContentEl || !potdNewerEl || !potdOlderEl) return;
+  potdOverlayEl.classList.add("visible");
+  potdToday = null;
+  potdSelectedDate = null;
+  potdNewerEl.hidden = true;
+  potdOlderEl.hidden = true;
+  potdDateEl.textContent = "Loading today's results...";
+  await loadPlayerOfTheDay();
 }
 
 function selectedGameName() {
@@ -3571,8 +3607,7 @@ function renderGame() {
   } else if (isNoughts) {
     activeGameMetaEl.innerHTML = "<strong>Noughts and Crosses</strong>";
   } else if (isX01) {
-    const checkoutText = game.x01_state?.active_checkout ? `<span class="hint">Checkout: ${game.x01_state.active_checkout}</span>` : "";
-    activeGameMetaEl.innerHTML = checkoutText;
+    activeGameMetaEl.textContent = "";
   } else if (game.game_type === "55by5") {
     const pointsRequired = Math.max((55 - (activePlayer?.fives || 0)) * 5, 0);
     activeGameMetaEl.innerHTML = `<strong class="current-player">${activePlayer?.name || "Unknown"} to Throw</strong><br><span class="hint">Points Required: ${pointsRequired}</span>`;
@@ -4018,6 +4053,18 @@ async function init() {
   if (potdOpenEl) {
     potdOpenEl.addEventListener("click", () => {
       void openPlayerOfTheDay();
+    });
+  }
+
+  if (potdNewerEl) {
+    potdNewerEl.addEventListener("click", () => {
+      if (potdSelectedDate) void loadPlayerOfTheDay(shiftPotdDate(potdSelectedDate, 1));
+    });
+  }
+
+  if (potdOlderEl) {
+    potdOlderEl.addEventListener("click", () => {
+      if (potdSelectedDate) void loadPlayerOfTheDay(shiftPotdDate(potdSelectedDate, -1));
     });
   }
 

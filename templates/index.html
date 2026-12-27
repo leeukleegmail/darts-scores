@@ -160,17 +160,19 @@
         <div id="standard-scoreboard-section">
           <h3>Scoreboard</h3>
           <p id="match-status-summary" class="match-status-summary hidden" aria-live="polite"></p>
-          <table id="scoreboard-table">
-            <thead>
-              <tr>
-                <th>Player</th>
-                <th>Score</th>
-                <th>Points Required</th>
-                <th hidden></th>
-              </tr>
-            </thead>
-            <tbody id="scoreboard"></tbody>
-          </table>
+          <div class="scoreboard-scroll" tabindex="0" aria-label="Scoreboard">
+            <table id="scoreboard-table">
+              <thead>
+                <tr>
+                  <th>Player</th>
+                  <th>Score</th>
+                  <th>Points Required</th>
+                  <th hidden></th>
+                </tr>
+              </thead>
+              <tbody id="scoreboard"></tbody>
+            </table>
+          </div>
         </div>
 
         <div id="turn-input" class="turn-input hidden">
@@ -263,7 +265,11 @@
         <div class="panel-header">
           <div>
             <h3 id="potd-title">Stats Of The Day</h3>
-            <p id="potd-date" class="hint"></p>
+            <div class="potd-date-navigation">
+              <button id="potd-newer" type="button" class="btn-ghost potd-date-arrow" aria-label="Show newer day" hidden>&lt;</button>
+              <p id="potd-date" class="hint" aria-live="polite"></p>
+              <button id="potd-older" type="button" class="btn-ghost potd-date-arrow" aria-label="Show older day" hidden>&gt;</button>
+            </div>
           </div>
           <button id="potd-close" type="button" class="btn-ghost">Close</button>
         </div>

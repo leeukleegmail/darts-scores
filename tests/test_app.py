@@ -1093,6 +1093,48 @@ def test_player_of_the_day_ranks_daily_games_and_reports_score_records(client_wi
     assert payload["records"]["lowest_score"]["player_name"] == "Beta POTD"
     assert payload["records"]["highest_checkout"] == {"value": 121, "player_name": "Beta POTD"}
 
+    response = client.get("/api/games/potd", query_string={"date": yesterday.date().isoformat()})
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["date"] == yesterday.date().isoformat()
+    assert payload["games_played"] == 1
+    assert payload["top_player_ids"] == [alpha]
+    assert payload["records"]["highest_score"]["value"] == 999
+
+
+def test_stats_of_the_day_date_range_and_validation(client):
+    today = datetime.now(timezone.utc).date()
+    oldest = today - timedelta(days=29)
+    response = client.get("/api/games/potd", query_string={"date": oldest.isoformat()})
+    assert response.status_code == 200
+    assert response.get_json()["date"] == oldest.isoformat()
+    assert response.get_json()["games_played"] == 0
+
+    for invalid in ("", "yesterday", "2026-02-30", "20261201"):
+        response = client.get("/api/games/potd", query_string={"date": invalid})
+        assert response.status_code == 400
+        assert "error" in response.get_json()
+    for outside_range in (today + timedelta(days=1), oldest - timedelta(days=1)):
+        response = client.get("/api/games/potd", query_string={"date": outside_range.isoformat()})
+        assert response.status_code == 400
+        assert "error" in response.get_json()
+
+
+def test_stats_of_the_day_uses_utc_start_date_boundaries(client_with_module):
+    client, app_module = client_with_module
+    today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    with app_module.app.app_context():
+        app_module.db.session.add_all([
+            app_module.Game(status="finished", started_at=today - timedelta(days=1)),
+            app_module.Game(status="finished", started_at=today - timedelta(microseconds=1)),
+            app_module.Game(status="finished", started_at=today),
+            app_module.Game(status="active", started_at=today - timedelta(hours=1)),
+        ])
+        app_module.db.session.commit()
+    yesterday = (today - timedelta(days=1)).date().isoformat()
+    assert client.get("/api/games/potd", query_string={"date": yesterday}).get_json()["games_played"] == 2
+    assert client.get("/api/games/potd").get_json()["games_played"] == 1
+
 
 def test_delete_player_not_found_and_active_game_block(client):
     missing = client.delete("/api/players/9999")
