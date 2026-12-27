@@ -203,7 +203,7 @@ Sessions expire after 30 minutes of inactivity. Logging out during an active gam
 
 ## How to play in the UI
 
-1. Use **Manage Players** in **Select Players** to open the player manager and add players.
+1. Use **Manage Players** in **Select Players** to open the player manager and add players. Scroll the player list with the arrow buttons, a mouse, touch, or keyboard.
 2. Check the players who will play in **Select Players**.
 3. Drag players in Selected Players to set the sequence, or click the shuffle (🔀) button next to the **Selected Players** heading to randomize the order.
 4. Choose `Singles` or `Teams` mode.
@@ -243,7 +243,7 @@ Notes:
 - Start each game at `1001`, `501`, `301`, or `101`.
 - Defaults to best of 3 legs with a random starting player. Leg starters rotate in player order, independently of who wins the previous leg.
 - Each turn is entered as one total points value.
-- The current player's previous turn scores appear beneath their name, newest first; busts are labelled.
+- The current player's previous turn scores for the current leg appear beneath their name in two columns, newest first; busts are labelled.
 - Winner is the first player or team to reach exactly `0`.
 - If a turn would push below `0`, it is a bust and does not count.
 - If a turn leaves exactly `1`, it is also a bust and does not count.

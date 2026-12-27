@@ -1282,6 +1282,98 @@ def test_stats_of_the_day_navigation_shows_fetch_errors_and_allows_retry(live_se
     assert page.locator("#potd-newer").is_visible()
 
 
+@pytest.mark.parametrize("viewport", [(1366, 768), (390, 844), (320, 568), (320, 400), (568, 320)])
+def test_player_manager_can_scroll_through_long_list(live_server, browser, viewport):
+    app_module = sys.modules["app"]
+    with app_module.app.app_context():
+        app_module.db.session.add_all([app_module.Player(name=f"Player {index:02d}") for index in range(25)])
+        app_module.db.session.commit()
+    browser.page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
+    browser.get(live_server)
+    open_player_manager(browser)
+    page = browser.page
+    players = page.locator("#players-list")
+    _wait(browser).until(lambda _: players.locator("li").count() == 25)
+    assert players.evaluate("(el) => el.scrollHeight > el.clientHeight")
+    layout_bounds = players.evaluate("""el => {
+        const list = el.getBoundingClientRect();
+        const card = el.closest('.player-manager-modal-card').getBoundingClientRect();
+        const area = el.closest('.player-manager-list-area').getBoundingClientRect();
+        return {top: list.top, bottom: list.bottom, cardTop: card.top, cardBottom: card.bottom,
+                areaTop: area.top, areaBottom: area.bottom, viewport: innerHeight,
+                children: Array.from(el.closest('.player-manager-card').children, child => child.getBoundingClientRect().height)};
+    }""")
+    assert layout_bounds["top"] >= layout_bounds["cardTop"] and layout_bounds["bottom"] <= min(
+        layout_bounds["cardBottom"], layout_bounds["viewport"]
+    ), str(layout_bounds)
+    up = page.get_by_role("button", name="Scroll players up")
+    down = page.get_by_role("button", name="Scroll players down")
+    assert up.is_disabled() and down.is_enabled()
+    for button in (up, down):
+        bounds = button.bounding_box()
+        assert bounds["width"] >= 44 and bounds["height"] >= 44
+        assert 0 <= bounds["y"] and bounds["y"] + bounds["height"] <= viewport[1]
+    down.click()
+    _wait(browser).until(lambda _: players.evaluate("(el) => el.scrollTop > 0"))
+    assert up.is_enabled()
+    up.click()
+    _wait(browser).until(lambda _: players.evaluate("(el) => el.scrollTop === 0"))
+    if viewport == (390, 844):
+        clicks = 0
+        while down.is_enabled() and clicks < 30:
+            down.click()
+            clicks += 1
+        assert down.is_disabled()
+        assert players.evaluate("(el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1")
+        while up.is_enabled() and clicks < 60:
+            up.click()
+            clicks += 1
+        assert up.is_disabled()
+        assert players.evaluate("(el) => el.scrollTop === 0")
+    if viewport == (390, 844):
+        bounds = players.bounding_box()
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        cdp.send("Input.synthesizeScrollGesture", {
+            "x": bounds["x"] + bounds["width"] / 2,
+            "y": bounds["y"] + bounds["height"] / 2,
+            "yDistance": -150,
+            "gestureSourceType": "touch",
+            "speed": 800,
+        })
+        _wait(browser).until(lambda _: players.evaluate("(el) => el.scrollTop > 0"))
+        players.evaluate("(el) => el.scrollTop = 0")
+        cdp.detach()
+    players.hover()
+    page.mouse.wheel(0, 10000)
+    _wait(browser).until(
+        lambda _: players.evaluate("(el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1")
+    )
+    _wait(browser).until(lambda _: down.is_disabled())
+    last_bounds = players.locator("li").last.evaluate("""el => {
+        const item = el.getBoundingClientRect();
+        const list = el.closest('#players-list').getBoundingClientRect();
+        return {item: item.bottom, list: list.bottom, viewport: innerHeight};
+    }""")
+    assert last_bounds["item"] <= last_bounds["list"] + 1 and last_bounds["item"] <= last_bounds["viewport"], last_bounds
+    players.focus()
+    page.keyboard.press("Home")
+    _wait(browser).until(lambda _: players.evaluate("(el) => el.scrollTop === 0"))
+    page.keyboard.press("End")
+    _wait(browser).until(
+        lambda _: players.evaluate("(el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1")
+    )
+    players.get_by_role("button", name="Show stats for Player 24").click()
+    _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "player-stats-title"), "Player 24"))
+    page.locator("[data-close-player-stats]").click()
+    page.locator("#player-manager-search").fill("Player 24")
+    _wait(browser).until(lambda _: players.locator("li").count() == 1)
+    assert up.is_disabled() and down.is_disabled()
+    page.locator("#player-manager-search").fill("")
+    _wait(browser).until(lambda _: players.locator("li").count() == 25)
+    assert down.is_enabled()
+
+
 def test_player_manager_supports_search_and_stats_overlay_stacks_above(live_server, browser):
     """Player manager search filters names and keeps stats overlay above the modal."""
     browser.get(live_server)
@@ -1852,28 +1944,77 @@ def test_x01_previous_scores_follow_active_player_and_undo(live_server, browser,
     assert browser.find_element(By.ID, "turn-player-name").text.strip() == "Ava"
 
 
-def test_x01_previous_scores_include_completed_legs(live_server, browser):
+def test_x01_previous_scores_reset_for_a_new_leg_and_return_on_undo(live_server, browser):
     browser.get(live_server)
     start_x01_game(browser, ["Ava"], starting_score="101", legs_value=3)
     for turn_count, score in enumerate((60, 41), start=1):
         submit_standard_score_with_keypad(browser, score)
         wait_for_turn_count(browser, turn_count)
+    assert browser.find_elements(By.CSS_SELECTOR, "#x01-previous-scores li") == []
+    assert browser.execute_script("return state.game.turns.map(turn => turn.total_points);") == [60, 41]
+    browser.get(live_server)
+    _wait(browser).until(ec.visibility_of_element_located((By.ID, "standard-score-keypad")))
+    assert browser.find_elements(By.CSS_SELECTOR, "#x01-previous-scores li") == []
+    browser.find_element(By.CSS_SELECTOR, "#standard-score-keypad [data-keypad-action='undo']").click()
     _wait(browser).until(
-        lambda d: [item.text.strip() for item in d.find_elements(By.CSS_SELECTOR, "#x01-previous-scores li")] == ["41", "60"]
+        lambda d: [item.text.strip() for item in d.find_elements(By.CSS_SELECTOR, "#x01-previous-scores li")] == ["60"]
     )
 
 
-def test_x01_previous_scores_remain_scrollable_on_mobile(live_server, browser):
+@pytest.mark.parametrize("team_mode", ["solo", "teams"])
+def test_x01_previous_scores_only_show_current_leg_for_each_player(live_server, browser, team_mode):
     browser.get(live_server)
-    start_x01_game(browser, ["Ava"], starting_score="501", match_type="first_to", legs_value=3)
-    for turn_count in range(1, 9):
-        submit_standard_score_with_keypad(browser, 0)
+    start_x01_game(browser, ["Ava", "Bea"], starting_score="101", team_mode=team_mode, match_type="first_to", legs_value=3)
+    for turn_count, score in enumerate((60, 20, 41), start=1):
+        submit_standard_score_with_keypad(browser, score)
         wait_for_turn_count(browser, turn_count)
 
-    browser.page.set_viewport_size({"width": 390, "height": 844})
+    def previous_scores():
+        return [item.text.strip() for item in browser.find_elements(By.CSS_SELECTOR, "#x01-previous-scores li")]
+
+    assert browser.find_element(By.ID, "turn-player-name").text.strip() == "Bea"
+    assert previous_scores() == []
+    submit_standard_score_with_keypad(browser, 40)
+    wait_for_turn_count(browser, 4)
+    assert browser.find_element(By.ID, "turn-player-name").text.strip() == "Ava"
+    assert previous_scores() == []
+    submit_standard_score_with_keypad(browser, 20)
+    wait_for_turn_count(browser, 5)
+    assert browser.find_element(By.ID, "turn-player-name").text.strip() == "Bea"
+    assert previous_scores() == ["40"]
+    submit_standard_score_with_keypad(browser, 61)
+    wait_for_turn_count(browser, 6)
+    assert browser.find_element(By.ID, "turn-player-name").text.strip() == "Ava"
+    assert previous_scores() == []
+    browser.find_element(By.CSS_SELECTOR, "#standard-score-keypad [data-keypad-action='undo']").click()
+    _wait(browser).until(lambda d: previous_scores() == ["40"])
+    assert browser.find_element(By.ID, "turn-player-name").text.strip() == "Bea"
+
+
+@pytest.mark.parametrize("viewport", [(1366, 768), (390, 844), (320, 568)])
+def test_x01_previous_scores_use_two_columns_and_remain_scrollable(live_server, browser, viewport):
+    browser.get(live_server)
+    start_x01_game(browser, ["Ava"], starting_score="501", match_type="first_to", legs_value=3)
+    for turn_count, score in enumerate((10, 20, 30, 40, 50, 60, 0, 180, 180), start=1):
+        submit_standard_score_with_keypad(browser, score)
+        wait_for_turn_count(browser, turn_count)
+
+    browser.page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
     scores = browser.page.locator("#x01-previous-scores")
-    assert scores.locator("li").count() == 8
-    assert scores.evaluate("(el) => el.scrollHeight > el.clientHeight")
+    items = scores.locator("li")
+    _wait(browser).until(
+        lambda _: items.all_text_contents() == ["Bust", "180", "0", "60", "50", "40", "30", "20", "10"]
+    )
+    first, second, third = (items.nth(index).bounding_box() for index in range(3))
+    name = browser.page.locator("#turn-player-name").bounding_box()
+    assert first["y"] - (name["y"] + name["height"]) >= 16
+    assert first["y"] == second["y"] and first["x"] < second["x"]
+    assert third["y"] > first["y"] and third["x"] == first["x"]
+    assert items.evaluate_all("(els) => els.every(el => el.scrollWidth <= el.clientWidth)")
+    if viewport[0] <= 390:
+        assert scores.evaluate("(el) => el.scrollHeight > el.clientHeight")
+        scores.evaluate("(el) => el.scrollTop = el.scrollHeight")
+        assert scores.evaluate("(el) => el.scrollTop") > 0
     assert scores.evaluate("(el) => getComputedStyle(el).color") == "rgb(255, 255, 255)"
     assert browser.page.evaluate("document.fonts.check('700 24px \"Cabin Sketch\"')")
     assert browser.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

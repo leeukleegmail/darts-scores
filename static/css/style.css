@@ -678,7 +678,8 @@ button:hover {
   z-index: 110;
 }
 
-.player-manager-modal-card {
+.modal-card.player-manager-modal-card {
+  display: flex;
   width: min(720px, 94vw);
   max-height: min(42rem, calc(100vh - 3rem));
   padding: 0;
@@ -812,9 +813,17 @@ button:hover {
 
 .player-manager-card {
   display: grid;
+  grid-template-rows: repeat(4, auto) minmax(0, 1fr);
   gap: 0.75rem;
+  flex: 1;
+  min-height: 0;
   max-height: inherit;
   padding: 0.9rem;
+}
+
+.player-manager-card .panel-header h3,
+.player-manager-card .hint {
+  margin: 0;
 }
 
 .player-manager-form {
@@ -831,11 +840,51 @@ button:hover {
   display: flex;
 }
 
+.player-manager-list-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0.45rem;
+  min-height: 0;
+  max-height: 26rem;
+}
+
+.player-manager-scroll-controls {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.player-manager-scroll-controls button {
+  min-height: 2.75rem;
+  padding: 0.25rem;
+}
+
+.player-manager-scroll-controls button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
 .player-manager-card #players-list {
   min-height: 0;
-  max-height: min(26rem, calc(100vh - 14rem));
+  margin: 0;
   overflow-y: auto;
   padding-right: 0.2rem;
+  scrollbar-color: rgba(255, 255, 255, 0.4) rgba(255, 255, 255, 0.08);
+}
+
+.player-manager-card #players-list::-webkit-scrollbar {
+  width: 0.7rem;
+}
+
+.player-manager-card #players-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+}
+
+.player-manager-card #players-list::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
 }
 
 .player-stats-card {
@@ -1193,9 +1242,12 @@ button:hover {
 }
 
 .x01-previous-scores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 0.6rem;
   width: min(100%, 12rem);
   max-height: 10rem;
-  margin: 0.6rem 0 0;
+  margin: 1.25rem 0 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
@@ -2709,6 +2761,7 @@ td {
 
   .x01-previous-scores {
     max-height: 4.5rem;
+    font-size: clamp(1rem, 5vw, 1.5rem);
   }
 
   .standard-turn-layout.is-target-layout {

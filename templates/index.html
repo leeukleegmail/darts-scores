@@ -180,7 +180,7 @@
             <div id="turn-player-panel" class="turn-player-panel hidden" aria-live="polite">
               <span>To Throw</span>
               <strong id="turn-player-name">-</strong>
-              <ol id="x01-previous-scores" class="x01-previous-scores" aria-label="Previous scores, newest first" tabindex="0"></ol>
+              <ol id="x01-previous-scores" class="x01-previous-scores" aria-label="Previous scores in the current leg, newest first" tabindex="0"></ol>
             </div>
             <div class="standard-entry-panel">
               <div class="darts-row">
@@ -298,7 +298,13 @@
             />
           </div>
           <p class="hint">Click a player name to view their stats.</p>
-          <ul id="players-list" class="list"></ul>
+          <div class="player-manager-list-area">
+            <ul id="players-list" class="list" tabindex="0" aria-label="All players"></ul>
+            <div class="player-manager-scroll-controls">
+              <button id="player-manager-scroll-up" type="button" class="btn-ghost" aria-label="Scroll players up" title="Scroll players up" disabled>&#9650;</button>
+              <button id="player-manager-scroll-down" type="button" class="btn-ghost" aria-label="Scroll players down" title="Scroll players down" disabled>&#9660;</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

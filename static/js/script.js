@@ -47,6 +47,8 @@ const playersListEl = document.getElementById("players-list");
 const playerManagerOverlayEl = document.getElementById("player-manager-overlay");
 const playerManagerOpenEl = document.getElementById("player-manager-open");
 const playerManagerCloseEl = document.getElementById("player-manager-close");
+const playerManagerScrollUpEl = document.getElementById("player-manager-scroll-up");
+const playerManagerScrollDownEl = document.getElementById("player-manager-scroll-down");
 const playerStatsOverlayEl = document.getElementById("player-stats-overlay");
 const playerStatsPanelEl = document.getElementById("player-stats-panel");
 const potdOverlayEl = document.getElementById("potd-overlay");
@@ -1078,6 +1080,19 @@ function openHelpOverlay(sectionName = activeHelpSection) {
 function openPlayerManager() {
   if (!playerManagerOverlayEl) return;
   playerManagerOverlayEl.classList.add("visible");
+  updatePlayerManagerScrollButtons();
+}
+
+function updatePlayerManagerScrollButtons() {
+  if (!playersListEl || !playerManagerScrollUpEl || !playerManagerScrollDownEl) return;
+  const maxScroll = playersListEl.scrollHeight - playersListEl.clientHeight;
+  playerManagerScrollUpEl.disabled = playersListEl.scrollTop <= 0;
+  playerManagerScrollDownEl.disabled = playersListEl.scrollTop >= maxScroll - 1;
+}
+
+function scrollPlayerManager(direction) {
+  playersListEl.scrollBy({ top: direction * Math.max(playersListEl.clientHeight * 0.8, 44), behavior: "auto" });
+  updatePlayerManagerScrollButtons();
 }
 
 function closePlayerManager() {
@@ -1382,6 +1397,8 @@ function renderPlayers() {
     playersListEl.appendChild(li);
 
   }
+
+  updatePlayerManagerScrollButtons();
 
   if (!filteredSelectablePlayers.length) {
     selectablePlayersEl.innerHTML = '<p class="hint selectable-players-empty">No players match the current search.</p>';
@@ -2953,8 +2970,10 @@ function renderX01PreviousScores(game) {
   x01PreviousScoresEl.replaceChildren();
   if (game?.game_type !== "x01" || game.status !== "active") return;
 
-  const turns = game.turns.filter((turn) => turn.player_id === game.active_player_id);
-  for (const turn of turns.reverse()) {
+  for (let index = game.turns.length - 1; index >= 0; index--) {
+    const turn = game.turns[index];
+    if (turn.x01_leg_won) break;
+    if (turn.player_id !== game.active_player_id) continue;
     const item = document.createElement("li");
     item.textContent = turn.x01_result === "scored" ? String(turn.total_points) : "Bust";
     x01PreviousScoresEl.appendChild(item);
@@ -4048,6 +4067,13 @@ async function init() {
     playerManagerOpenEl.addEventListener("click", () => {
       openPlayerManager();
     });
+  }
+
+  if (playerManagerScrollUpEl && playerManagerScrollDownEl && playersListEl) {
+    playerManagerScrollUpEl.addEventListener("click", () => scrollPlayerManager(-1));
+    playerManagerScrollDownEl.addEventListener("click", () => scrollPlayerManager(1));
+    playersListEl.addEventListener("scroll", updatePlayerManagerScrollButtons);
+    window.addEventListener("resize", updatePlayerManagerScrollButtons);
   }
 
   if (potdOpenEl) {
