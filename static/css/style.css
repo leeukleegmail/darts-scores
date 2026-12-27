@@ -1,3 +1,10 @@
+@font-face {
+  font-family: "Cabin Sketch";
+  src: url("../assets/fonts/CabinSketch-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
+
 :root {
   --bg: #161616;
   --card: rgba(14, 16, 20, 0.86);
@@ -481,6 +488,11 @@ body {
 .place-1 { color: #ffd93d; font-weight: 700; }
 .place-2 { color: #c0c8d4; font-weight: 700; }
 .place-3 { color: #cd7f32; font-weight: 700; }
+.place-other,
+[class^="place-"]:not(.place-1):not(.place-2):not(.place-3) {
+  color: var(--ink);
+  font-weight: 700;
+}
 
 .team-grid {
   display: grid;
@@ -1160,6 +1172,23 @@ button:hover {
 
 .standard-turn-layout.is-x01-layout .turn-player-panel {
   grid-column: 1;
+  align-content: start;
+}
+
+.x01-previous-scores {
+  width: min(100%, 12rem);
+  max-height: 10rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  color: #fff;
+  font: 700 clamp(1.5rem, 2.5vw, 2rem) / 1.15 "Cabin Sketch", Chalkduster, cursive;
+  text-shadow: 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.x01-previous-scores:empty {
+  display: none;
 }
 
 .standard-turn-layout.is-x01-layout .standard-entry-panel {
@@ -2590,6 +2619,10 @@ td {
   .standard-turn-layout.is-x01-layout {
     grid-template-columns: 1fr;
     gap: 0.75rem;
+  }
+
+  .x01-previous-scores {
+    max-height: 4.5rem;
   }
 
   .standard-turn-layout.is-target-layout {

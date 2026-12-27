@@ -17,8 +17,8 @@ const state = {
   cricketStartingBattingTeam: "team_a",
   x01StartingScore: 501,
   x01MatchType: "best_of",
-  x01LegsValue: 1,
-  x01StartingEntity: null,
+  x01LegsValue: 3,
+  x01StartingEntity: "random",
   hiLowUseCustom: false,
   hiLowLow: 26,
   hiLowHigh: 45,
@@ -114,6 +114,7 @@ const hiLowCurrentLowEl = document.getElementById("hi-low-current-low");
 const hiLowCurrentHighEl = document.getElementById("hi-low-current-high");
 const turnPlayerPanelEl = document.getElementById("turn-player-panel");
 const turnPlayerNameEl = document.getElementById("turn-player-name");
+const x01PreviousScoresEl = document.getElementById("x01-previous-scores");
 const teamAListEl = document.getElementById("team-a-list");
 const teamBListEl = document.getElementById("team-b-list");
 const teamANameInputEl = document.getElementById("team-a-name");
@@ -472,7 +473,7 @@ function showWinnerOverlay(winnerName, game = null, options = {}) {
     winnerNameEl.replaceChildren();
     placed.forEach((player) => {
       const line = document.createElement("div");
-      line.className = `place-${player.place}`;
+      line.className = placeClass(player.place);
       line.textContent = `${placeLabel(player.place)} ${player.name}`;
       winnerNameEl.appendChild(line);
     });
@@ -507,7 +508,7 @@ function prioritizeSummaryWinnerRows(root, game) {
       placed.forEach((player) => {
         const row = rows.find((r) => r.cells[0]?.textContent.trim() === player.name);
         if (row) {
-          row.classList.add(`place-${player.place}`);
+          row.classList.add(placeClass(player.place));
           fragment.appendChild(row);
         }
       });
@@ -1227,8 +1228,6 @@ async function submitScore(totalPoints) {
       }
 
       if (response.game.game_type === "x01") {
-        const activePlayer = response.game.players.find((player) => player.id === t.player_id);
-        const remaining = activePlayer?.x01_remaining ?? activePlayer?.fives ?? 0;
         announceX01TurnResult(t, response.game);
         resetX01TurnFlags();
         if (t.x01_leg_won) {
@@ -2020,6 +2019,11 @@ function closePlacesStartOverlay() {
 
 const PLACE_LABELS = { 1: "1st", 2: "2nd", 3: "3rd" };
 
+function placeClass(place) {
+  const numericPlace = Number(place);
+  return numericPlace >= 1 && numericPlace <= 3 ? `place-${numericPlace}` : "place-other";
+}
+
 function placeLabel(place) {
   return PLACE_LABELS[place] || `${place}th`;
 }
@@ -2035,7 +2039,7 @@ function placeNamesElement(placed) {
   placed.forEach((player, index) => {
     if (index > 0) wrapper.append(", ");
     const span = document.createElement("span");
-    span.className = `place-${player.place}`;
+    span.className = placeClass(player.place);
     span.textContent = player.name;
     wrapper.appendChild(span);
   });
@@ -2256,7 +2260,7 @@ function announceX01TurnResult(turn, game) {
     return;
   }
 
-  speakText(String(turn.total_points), { dedupeKey: key });
+  speakText(Number(turn.total_points) === 0 ? "No score" : String(turn.total_points), { dedupeKey: key });
 }
 
 function ordinalSuffix(value) {
@@ -2281,7 +2285,7 @@ function renderX01StartSelection() {
     }
   });
 
-  const safeLegsValue = Math.max(1, Math.min(9, Number(state.x01LegsValue) || 1));
+  const safeLegsValue = Math.max(1, Math.min(9, Number(state.x01LegsValue) || 3));
   if (x01MatchTypeEl instanceof HTMLSelectElement) {
     x01MatchTypeEl.value = state.x01MatchType === "first_to" ? "first_to" : "best_of";
   }
@@ -2321,7 +2325,7 @@ function renderX01StartSelection() {
   const desiredValue = state.x01StartingEntity ? String(state.x01StartingEntity) : "";
   const selectedValue = options.some((option) => option.value === desiredValue)
     ? desiredValue
-    : (options[0]?.value || "random");
+    : "random";
   x01StartingEntityEl.value = selectedValue;
   state.x01StartingEntity = selectedValue;
 }
@@ -2889,7 +2893,7 @@ function renderStandardScoreboard(game) {
     }
     const pointsRequired = Math.max((55 - player.fives) * 5, 0);
     tr.innerHTML = `
-      <td${player.place ? ` class="place-${player.place}"` : ""}>${player.name}</td>
+      <td${player.place ? ` class="${placeClass(player.place)}"` : ""}>${player.name}</td>
       <td>${player.fives}</td>
       <td>${pointsRequired}</td>
     `;
@@ -2906,6 +2910,19 @@ function renderX01TurnPanel(game) {
   x01TurnPanelEl.classList.toggle("hidden", game.game_type !== "x01");
   x01ActiveRemainingEl.textContent = String(remaining);
   x01CheckoutHintEl.textContent = x01State.active_checkout || "No checkout";
+}
+
+function renderX01PreviousScores(game) {
+  if (!x01PreviousScoresEl) return;
+  x01PreviousScoresEl.replaceChildren();
+  if (game?.game_type !== "x01" || game.status !== "active") return;
+
+  const turns = game.turns.filter((turn) => turn.player_id === game.active_player_id);
+  for (const turn of turns.reverse()) {
+    const item = document.createElement("li");
+    item.textContent = turn.x01_result === "scored" ? String(turn.total_points) : "Bust";
+    x01PreviousScoresEl.appendChild(item);
+  }
 }
 
 function renderRoundTargetTurnPanel(game) {
@@ -3423,6 +3440,7 @@ function applyLayoutMode(game) {
 function renderGame() {
   const game = state.game;
   applyLayoutMode(game);
+  renderX01PreviousScores(game);
 
   if (!game) {
     resetTeamNames();
@@ -4186,8 +4204,8 @@ async function init() {
       state.teamMode = getTeamMode();
       state.x01StartingScore = 501;
       state.x01MatchType = "best_of";
-      state.x01LegsValue = 1;
-      state.x01StartingEntity = null;
+      state.x01LegsValue = 3;
+      state.x01StartingEntity = "random";
       resetX01TurnFlags();
       updateTeamModeAvailability();
       applyLayoutMode(state.game);

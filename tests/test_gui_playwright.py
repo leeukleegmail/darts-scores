@@ -1,7 +1,11 @@
 
 import sys
+import pytest
+from playwright.sync_api import Error as PlaywrightError
+from tests import playwright_helpers
 from tests.playwright_compat import (
     By,
+    Element,
     Keys,
     NoSuchElementException,
     Select,
@@ -31,6 +35,51 @@ from tests.playwright_helpers import (
     submit_standard_score_with_keypad,
     wait_for_turn_count,
 )
+
+
+@pytest.mark.parametrize(
+    ("message", "expected_exception"),
+    [
+        ("Executable doesn't exist at /missing/chromium", pytest.skip.Exception),
+        ("Browser process crashed", PlaywrightError),
+    ],
+)
+def test_browser_fixture_only_skips_missing_chromium(monkeypatch, message, expected_exception):
+    class FailedPlaywright:
+        chromium = None
+
+        def __enter__(self):
+            self.chromium = self
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def launch(self, **kwargs):
+            raise PlaywrightError(message)
+
+    monkeypatch.setattr(playwright_helpers, "sync_playwright", FailedPlaywright)
+    with pytest.raises(BaseException) as error:
+        next(browser.__wrapped__())
+    assert isinstance(error.value, expected_exception)
+
+
+def test_player_selection_falls_back_when_click_fails(live_server, browser, monkeypatch):
+    browser.get(live_server)
+    add_player(browser, "Fallback Player")
+    attempts = []
+
+    def failed_click(element):
+        attempts.append(element)
+        raise PlaywrightError("Click intercepted")
+
+    monkeypatch.setattr(Element, "click", failed_click)
+    _select_player_checkbox(browser, "Fallback Player")
+    assert len(attempts) == 1
+    assert browser.find_element(
+        By.XPATH,
+        "//div[@id='selectable-players']//label[.//span[normalize-space()='Fallback Player']]//input",
+    ).is_selected()
 
 
 def test_start_game_shows_live_view(live_server, browser):
@@ -384,6 +433,23 @@ def test_killer_three_players_show_finishing_order_in_recap_and_summary(live_ser
     summary = _wait(browser).until(ec.visibility_of_element_located((By.ID, "game-summary-overlay")))
     rows = summary.find_elements(By.CSS_SELECTOR, "tbody tr")
     assert [row.find_elements(By.TAG_NAME, "td")[0].text.strip() for row in rows] == list(names)
+
+
+def test_summary_ranks_fourth_and_lower_are_not_podium_colors(live_server, browser):
+    browser.get(live_server)
+
+    classes = browser.execute_script("""
+        const wrapper = placeNamesElement([
+            { name: "Fourth", place: 4 },
+            { name: "Fifth", place: 5 },
+            { name: "Sixth", place: 6 },
+        ]);
+        wrapper.id = "rank-test";
+        document.body.appendChild(wrapper);
+        return Array.from(wrapper.children).map((element) => element.className);
+    """)
+
+    assert classes == ["place-other", "place-other", "place-other"]
 
 
 def test_active_game_hides_select_game_panel_and_change_game_button(live_server, browser):
@@ -1412,12 +1478,12 @@ def test_x01_shows_start_popup_with_defaults(live_server, browser):
 
     assert popup.find_element(By.CSS_SELECTOR, "input[name='x01-starting-score'][value='501']").is_selected()
     assert Select(popup.find_element(By.ID, "x01-match-type")).first_selected_option.get_attribute("value") == "best_of"
-    assert popup.find_element(By.ID, "x01-legs-value").get_attribute("value") == "1"
+    assert popup.find_element(By.ID, "x01-legs-value").get_attribute("value") == "3"
 
     starting_picker = Select(popup.find_element(By.ID, "x01-starting-entity"))
     option_labels = [option.text.strip() for option in starting_picker.options]
     assert option_labels == ["X01 Starter", "Random"]
-    assert starting_picker.first_selected_option.text.strip() == "X01 Starter"
+    assert starting_picker.first_selected_option.text.strip() == "Random"
 
     browser.find_element(By.ID, "x01-start-game").click()
     _wait(browser).until(ec.visibility_of_element_located((By.ID, "live-panel")))
@@ -1429,10 +1495,10 @@ def test_x01_shows_start_popup_with_defaults(live_server, browser):
     match_status = browser.find_element(By.ID, "match-status-summary")
     assert match_status.is_displayed()
     assert "X01 Match:" in match_status.text
-    assert "to 1" in match_status.text
+    assert "to 2" in match_status.text
 
     first_row_cells = browser.find_elements(By.CSS_SELECTOR, "#scoreboard tr")[0].find_elements(By.TAG_NAME, "td")
-    assert [cell.text.strip() for cell in first_row_cells] == ["X01 Starter", "501", "0", "1"]
+    assert [cell.text.strip() for cell in first_row_cells] == ["X01 Starter", "501", "0", "2"]
 
 
 def test_hi_low_solo_game_can_complete_end_to_end_with_eliminations(live_server, browser):
@@ -1569,39 +1635,127 @@ def test_x01_singles_game_can_complete_end_to_end(live_server, browser):
     assert [entry.text for entry in recent_standings] == ["Ava", "Bea"]
 
 
+@pytest.mark.parametrize("team_mode", ["solo", "teams"])
+def test_x01_previous_scores_follow_active_player_and_undo(live_server, browser, team_mode):
+    browser.get(live_server)
+    start_x01_game(browser, ["Ava", "Bea"], starting_score="101", team_mode=team_mode, match_type="first_to", legs_value=3)
+
+    def previous_scores():
+        return [item.text.strip() for item in browser.find_elements(By.CSS_SELECTOR, "#x01-previous-scores li")]
+
+    assert previous_scores() == []
+    for turn_count, score in enumerate((60, 20, 0, 180), start=1):
+        submit_standard_score_with_keypad(browser, score)
+        wait_for_turn_count(browser, turn_count)
+    _wait(browser).until(lambda d: previous_scores() == ["0", "60"])
+    assert browser.find_element(By.ID, "turn-player-name").text.strip() == "Ava"
+
+    submit_standard_score_with_keypad(browser, 40)
+    wait_for_turn_count(browser, 5)
+    _wait(browser).until(lambda d: previous_scores() == ["Bust", "20"])
+
+    browser.find_element(By.CSS_SELECTOR, "#standard-score-keypad [data-keypad-action='undo']").click()
+    _wait(browser).until(lambda d: previous_scores() == ["0", "60"])
+    browser.get(live_server)
+    _wait(browser).until(lambda d: previous_scores() == ["0", "60"])
+    assert browser.find_element(By.ID, "turn-player-name").text.strip() == "Ava"
+
+
+def test_x01_previous_scores_include_completed_legs(live_server, browser):
+    browser.get(live_server)
+    start_x01_game(browser, ["Ava"], starting_score="101", legs_value=3)
+    for turn_count, score in enumerate((60, 41), start=1):
+        submit_standard_score_with_keypad(browser, score)
+        wait_for_turn_count(browser, turn_count)
+    _wait(browser).until(
+        lambda d: [item.text.strip() for item in d.find_elements(By.CSS_SELECTOR, "#x01-previous-scores li")] == ["41", "60"]
+    )
+
+
+def test_x01_previous_scores_remain_scrollable_on_mobile(live_server, browser):
+    browser.get(live_server)
+    start_x01_game(browser, ["Ava"], starting_score="501", match_type="first_to", legs_value=3)
+    for turn_count in range(1, 9):
+        submit_standard_score_with_keypad(browser, 0)
+        wait_for_turn_count(browser, turn_count)
+
+    browser.page.set_viewport_size({"width": 390, "height": 844})
+    scores = browser.page.locator("#x01-previous-scores")
+    assert scores.locator("li").count() == 8
+    assert scores.evaluate("(el) => el.scrollHeight > el.clientHeight")
+    assert scores.evaluate("(el) => getComputedStyle(el).color") == "rgb(255, 255, 255)"
+    assert browser.page.evaluate("document.fonts.check('700 24px \"Cabin Sketch\"')")
+    assert browser.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert browser.find_element(By.ID, "standard-score-keypad").is_displayed()
+
+
+def record_speech(browser):
+    browser.execute_script(
+        """
+        window.__spokenTexts = [];
+        Object.defineProperty(window, 'speechSynthesis', {
+            configurable: true,
+            value: {
+                speak(utterance) {
+                    window.__spokenTexts.push(utterance.text);
+                    if (typeof utterance.onstart === 'function') utterance.onstart();
+                    if (typeof utterance.onend === 'function') utterance.onend();
+                },
+                resume() {},
+                cancel() {},
+                getVoices() { return []; },
+                addEventListener() {},
+            },
+        });
+        """
+    )
+
+
 def test_x01_turn_speech_announces_checkout_once(live_server, browser):
-        """A scored X01 turn only announces the checkout prompt once."""
-        browser.get(live_server)
-        browser.execute_script(
-                """
-                window.__spokenTexts = [];
-                Object.defineProperty(window, 'speechSynthesis', {
-                    configurable: true,
-                    value: {
-                    speak(utterance) {
-                        window.__spokenTexts.push(utterance.text);
-                        if (typeof utterance.onstart === 'function') {
-                            utterance.onstart();
-                        }
-                        if (typeof utterance.onend === 'function') {
-                            utterance.onend();
-                        }
-                    },
-                    resume() {},
-                    cancel() {},
-                    getVoices() { return []; },
-                    addEventListener() {},
-                    },
-                });
-                """
-        )
-        start_x01_game(browser, ["Ava"], starting_score="101")
+    """A scored X01 turn only announces the checkout prompt once."""
+    browser.get(live_server)
+    record_speech(browser)
+    start_x01_game(browser, ["Ava"], starting_score="101")
 
-        submit_standard_score_with_keypad(browser, 60)
+    submit_standard_score_with_keypad(browser, 60)
 
-        _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "x01-checkout-hint"), "9 D16"))
-        spoken_texts = browser.execute_script("return window.__spokenTexts;")
-        assert spoken_texts.count("Ava, you require 41") == 1
+    _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "x01-checkout-hint"), "9 D16"))
+    spoken_texts = browser.execute_script("return window.__spokenTexts;")
+    assert spoken_texts.count("Ava, you require 41") == 1
+
+
+def test_x01_no_score_is_announced_for_button_and_zero_entry(live_server, browser):
+    browser.get(live_server)
+    record_speech(browser)
+    start_x01_game(browser, ["Ava"], starting_score="101")
+    browser.execute_script("window.__spokenTexts = [];")
+
+    browser.find_element(By.ID, "no-score").click()
+    _wait(browser).until(lambda d: "No score" in d.execute_script("return window.__spokenTexts;"))
+    wait_for_turn_count(browser, 1)
+
+    submit_standard_score_with_keypad(browser, 0)
+    _wait(browser).until(lambda d: d.execute_script("return window.__spokenTexts;").count("No score") == 2)
+    wait_for_turn_count(browser, 2)
+
+    submit_standard_score_with_keypad(browser, 60)
+    _wait(browser).until(lambda d: "60" in d.execute_script("return window.__spokenTexts;"))
+    assert "0" not in browser.execute_script("return window.__spokenTexts;")
+
+
+def test_x01_next_leg_starts_with_other_player_after_nonstarter_wins(live_server, browser):
+    browser.get(live_server)
+    start_x01_game(browser, ["Ava", "Bea"], starting_score="101", match_type="first_to", legs_value=3)
+
+    submit_standard_score_with_keypad(browser, 0)
+    _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "turn-player-name"), "Bea"))
+    submit_standard_score_with_keypad(browser, 101)
+    wait_for_turn_count(browser, 2)
+    _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "turn-player-name"), "Bea"))
+
+    submit_standard_score_with_keypad(browser, 101)
+    wait_for_turn_count(browser, 3)
+    _wait(browser).until(ec.text_to_be_present_in_element((By.ID, "turn-player-name"), "Ava"))
 
 
 def test_x01_first_to_three_requires_three_legs_to_win_end_to_end(live_server, browser):

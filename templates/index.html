@@ -178,6 +178,7 @@
             <div id="turn-player-panel" class="turn-player-panel hidden" aria-live="polite">
               <span>To Throw</span>
               <strong id="turn-player-name">-</strong>
+              <ol id="x01-previous-scores" class="x01-previous-scores" aria-label="Previous scores, newest first" tabindex="0"></ol>
             </div>
             <div class="standard-entry-panel">
               <div class="darts-row">
@@ -459,7 +460,7 @@
             </select>
 
             <label class="x01-field-label" for="x01-legs-value">Legs</label>
-            <input id="x01-legs-value" class="x01-field-input" type="number" min="1" max="9" step="1" value="1" inputmode="numeric" />
+            <input id="x01-legs-value" class="x01-field-input" type="number" min="1" max="9" step="1" value="3" inputmode="numeric" />
 
             <label class="x01-field-label" for="x01-starting-entity">Starting Player</label>
             <select id="x01-starting-entity" class="x01-field-input"></select>

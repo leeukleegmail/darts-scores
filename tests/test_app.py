@@ -2490,6 +2490,48 @@ def test_hi_low_elimination_flow_updates_bounds_and_skips_eliminated(client):
     assert players[p2]["hi_low_eliminated"] is False
 
 
+def test_hi_low_next_leg_starts_with_next_fixed_player(client):
+    p1 = add_player(client, "Fixed Start A")
+    p2 = add_player(client, "Fixed Start B")
+    p3 = add_player(client, "Fixed Start C")
+
+    game = client.post(
+        "/api/games",
+        json={
+            "ordered_player_ids": [p1, p2, p3],
+            "game_type": "hi_low",
+            "hi_low_match_type": "first_to",
+            "hi_low_legs_value": 2,
+        },
+    ).get_json()["game"]
+
+    first = client.post(
+        f"/api/games/{game['id']}/turn",
+        json={"player_id": p1, "total_points": 50},
+    )
+    assert first.status_code == 200
+    assert first.get_json()["game"]["active_player_id"] == p2
+
+    second = client.post(
+        f"/api/games/{game['id']}/turn",
+        json={"player_id": p2, "total_points": 45},
+    )
+    assert second.status_code == 200
+    assert second.get_json()["game"]["active_player_id"] == p3
+
+    third = client.post(
+        f"/api/games/{game['id']}/turn",
+        json={"player_id": p3, "total_points": 45},
+    )
+    assert third.status_code == 200
+    payload = third.get_json()
+    assert payload["game"]["status"] == "active"
+    assert payload["game"]["winner_player_id"] is None
+    assert payload["game"]["hi_low_state"]["eliminated_players"] == []
+    assert payload["game"]["hi_low_state"]["leg_start_position"] == 1
+    assert payload["game"]["active_player_id"] == p2
+
+
 def test_hi_low_team_mode_wins_by_last_team_with_active_players(client):
     p1 = add_player(client, "Team A One")
     p2 = add_player(client, "Team B One")
@@ -2581,6 +2623,94 @@ def test_hi_low_first_to_two_requires_two_leg_wins(client):
     assert match_payload["game"]["status"] == "finished"
     assert match_payload["game"]["winner_player_id"] == p2
     assert match_payload["game"]["hi_low_state"]["legs_won"][str(p2)] == 2
+
+
+@pytest.mark.parametrize("team_mode", ["solo", "teams"])
+def test_x01_leg_starters_rotate_independently_of_winner_and_replay(client, team_mode):
+    p1 = add_player(client, "Leg Starter A")
+    p2 = add_player(client, "Leg Starter B")
+    payload = {
+        "ordered_player_ids": [p1, p2],
+        "game_type": "x01",
+        "team_mode": team_mode,
+        "x01_starting_score": 101,
+        "x01_match_type": "first_to",
+        "x01_legs_value": 3,
+        "x01_starting_entity": "team_b" if team_mode == "teams" else str(p2),
+    }
+    if team_mode == "teams":
+        payload["team_assignments"] = {str(p1): "team_a", str(p2): "team_b"}
+    game = client.post("/api/games", json=payload).get_json()["game"]
+    game_id = game["id"]
+    assert game["active_player_id"] == p2
+
+    for player, score in [(p2, 0), (p1, 101)]:
+        response = client.post(f"/api/games/{game_id}/turn", json={"player_id": player, "total_points": score})
+        assert response.status_code == 200
+    assert response.get_json()["game"]["active_player_id"] == p1
+
+    response = client.post(f"/api/games/{game_id}/turn", json={"player_id": p1, "total_points": 101})
+    assert response.status_code == 200
+    assert response.get_json()["game"]["active_player_id"] == p2
+
+    undone = client.delete(f"/api/games/{game_id}/turn").get_json()["game"]
+    assert undone["active_player_id"] == p1
+    assert undone["x01_state"]["legs_won"][str(p1) if team_mode == "solo" else "team_a"] == 1
+    replayed = client.post(f"/api/games/{game_id}/turn", json={"player_id": p1, "total_points": 101})
+    assert replayed.get_json()["game"]["active_player_id"] == p2
+
+
+def test_x01_new_game_defaults_to_three_legs_and_random_starter(client, monkeypatch):
+    p1 = add_player(client, "Random Starter A")
+    p2 = add_player(client, "Random Starter B")
+    monkeypatch.setattr("game_logic.random.randrange", lambda count: count - 1)
+    game = client.post("/api/games", json={"ordered_player_ids": [p1, p2], "game_type": "x01"}).get_json()["game"]
+    assert game["x01_state"]["legs_value"] == 3
+    assert game["x01_state"]["required_legs"] == 2
+    assert game["x01_state"]["starting_entity"] == "random"
+    assert game["active_player_id"] == p2
+
+
+def test_x01_replay_preserves_legacy_leg_starter(client_with_module):
+    client, app_module = client_with_module
+    p1 = add_player(client, "Legacy A")
+    p2 = add_player(client, "Legacy B")
+    game = client.post("/api/games", json={
+        "ordered_player_ids": [p1, p2], "game_type": "x01",
+        "x01_starting_score": 101, "x01_match_type": "first_to",
+        "x01_legs_value": 3, "x01_starting_entity": str(p1),
+    }).get_json()["game"]
+    game_id = game["id"]
+    for player, score in [(p1, 0), (p2, 101)]:
+        assert client.post(f"/api/games/{game_id}/turn", json={"player_id": player, "total_points": score}).status_code == 200
+
+    with app_module.app.app_context():
+        stored_game = app_module.db.session.get(app_module.Game, game_id)
+        stored_game.current_turn_position = 0
+        app_module.db.session.commit()
+
+    response = client.post(f"/api/games/{game_id}/turn", json={"player_id": p1, "total_points": 60})
+    assert response.status_code == 200
+    assert response.get_json()["game"]["x01_state"]["remaining_scores"][str(p1)] == 41
+    assert response.get_json()["game"]["active_player_id"] == p2
+    response = client.post(f"/api/games/{game_id}/turn", json={"player_id": p2, "total_points": 101})
+    assert response.status_code == 200
+    assert response.get_json()["game"]["active_player_id"] == p2
+    assert response.get_json()["game"]["x01_state"]["legs_won"][str(p2)] == 2
+
+
+def test_x01_three_player_leg_starters_follow_original_order(client):
+    players = [add_player(client, f"Rotation {name}") for name in ("A", "B", "C")]
+    game = client.post("/api/games", json={
+        "ordered_player_ids": players, "game_type": "x01", "x01_starting_score": 101,
+        "x01_match_type": "first_to", "x01_legs_value": 3, "x01_starting_entity": str(players[1]),
+    }).get_json()["game"]
+    for expected_starter, expected_next in [(players[1], players[2]), (players[2], players[0]), (players[0], players[1])]:
+        assert game["active_player_id"] == expected_starter
+        response = client.post(f"/api/games/{game['id']}/turn", json={"player_id": expected_starter, "total_points": 101})
+        assert response.status_code == 200
+        game = response.get_json()["game"]
+        assert game["active_player_id"] == expected_next
 
 
 def test_x01_first_to_legs_requires_multiple_leg_wins(client):
@@ -2754,6 +2884,7 @@ def test_x01_bust_on_leave_one_and_zero_finishes_game(client):
             "ordered_player_ids": [p1],
             "game_type": "x01",
             "x01_starting_score": 101,
+            "x01_legs_value": 1,
         },
     ).get_json()["game"]
 
@@ -2805,6 +2936,8 @@ def test_x01_team_mode_uses_shared_team_remaining(client):
             "team_mode": "teams",
             "team_assignments": {str(p1): "team_a", str(p2): "team_b"},
             "x01_starting_score": 101,
+            "x01_legs_value": 1,
+            "x01_starting_entity": "team_a",
         },
     ).get_json()["game"]
 
@@ -3104,7 +3237,7 @@ def test_winner_name_x01_solo(client):
     p1 = add_player(client, "X01 Solo")
     game = client.post(
         "/api/games",
-        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101},
+        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101, "x01_legs_value": 1},
     ).get_json()["game"]
 
     # Reach 101 via two turns: 60 + 41
@@ -3128,6 +3261,8 @@ def test_winner_name_x01_teams_default(client):
             "team_mode": "teams",
             "team_assignments": {str(p1): "team_a", str(p2): "team_b"},
             "x01_starting_score": 101,
+            "x01_legs_value": 1,
+            "x01_starting_entity": "team_a",
         },
     ).get_json()["game"]
 
@@ -3153,6 +3288,8 @@ def test_winner_name_x01_teams_custom(client):
             "team_mode": "teams",
             "team_assignments": {str(p1): "team_a", str(p2): "team_b"},
             "x01_starting_score": 101,
+            "x01_legs_value": 1,
+            "x01_starting_entity": "team_a",
             "team_names": {"team_a": "Arrows", "team_b": "Bulls"},
         },
     ).get_json()["game"]
@@ -3295,7 +3432,7 @@ def test_game_start_active_player_x01_solo(client):
     p2 = add_player(client, "X01 Start 2")
     game = client.post(
         "/api/games",
-        json={"ordered_player_ids": [p1, p2], "game_type": "x01", "x01_starting_score": 501},
+        json={"ordered_player_ids": [p1, p2], "game_type": "x01", "x01_starting_score": 501, "x01_starting_entity": str(p1)},
     ).get_json()["game"]
     assert game["status"] == "active"
     assert game["active_player_id"] == p1
@@ -3312,6 +3449,7 @@ def test_game_start_active_player_x01_teams(client):
             "team_mode": "teams",
             "team_assignments": {str(p1): "team_a", str(p2): "team_b"},
             "x01_starting_score": 301,
+            "x01_starting_entity": "team_a",
         },
     ).get_json()["game"]
     assert game["status"] == "active"
@@ -3468,7 +3606,7 @@ def test_history_includes_x01_game(client):
     p1 = add_player(client, "Hist X01 P1")
     game = client.post(
         "/api/games",
-        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101},
+        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101, "x01_legs_value": 1},
     ).get_json()["game"]
     client.post(f"/api/games/{game['id']}/turn", json={"player_id": p1, "total_points": 60})
     r = client.post(f"/api/games/{game['id']}/turn", json={"player_id": p1, "total_points": 41})
@@ -3538,7 +3676,7 @@ def test_history_includes_all_game_types_mixed(client):
             break
 
     # x01
-    gx01 = client.post("/api/games", json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101}).get_json()["game"]
+    gx01 = client.post("/api/games", json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101, "x01_legs_value": 1}).get_json()["game"]
     client.post(f"/api/games/{gx01['id']}/turn", json={"player_id": p1, "total_points": 60})
     client.post(f"/api/games/{gx01['id']}/turn", json={"player_id": p1, "total_points": 41})
 
@@ -3640,7 +3778,7 @@ def test_game_history_detail_endpoint(client):
     # Active game is accessible.
     active = client.post(
         "/api/games",
-        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101},
+        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101, "x01_legs_value": 1},
     ).get_json()["game"]
     r = client.get(f"/api/games/{active['id']}/history")
     assert r.status_code == 200
@@ -3670,7 +3808,7 @@ def test_history_limit_clamping(client):
     # Finish one game so history is non-empty.
     game = client.post(
         "/api/games",
-        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101},
+        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101, "x01_legs_value": 1},
     ).get_json()["game"]
     client.post(f"/api/games/{game['id']}/turn", json={"player_id": p1, "total_points": 60})
     client.post(f"/api/games/{game['id']}/turn", json={"player_id": p1, "total_points": 41})
@@ -3700,7 +3838,7 @@ def test_history_winner_fields_mutually_exclusive(client):
     # Solo x01: winner_player_id set, winner_team is None.
     solo_game = client.post(
         "/api/games",
-        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101},
+        json={"ordered_player_ids": [p1], "game_type": "x01", "x01_starting_score": 101, "x01_legs_value": 1},
     ).get_json()["game"]
     client.post(f"/api/games/{solo_game['id']}/turn", json={"player_id": p1, "total_points": 60})
     client.post(f"/api/games/{solo_game['id']}/turn", json={"player_id": p1, "total_points": 41})
@@ -3719,6 +3857,8 @@ def test_history_winner_fields_mutually_exclusive(client):
             "team_mode": "teams",
             "team_assignments": {str(p2): "team_a", str(p3): "team_b"},
             "x01_starting_score": 101,
+            "x01_legs_value": 1,
+            "x01_starting_entity": "team_a",
         },
     ).get_json()["game"]
     client.post(f"/api/games/{teams_game['id']}/turn", json={"player_id": p2, "total_points": 60})

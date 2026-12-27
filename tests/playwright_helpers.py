@@ -7,10 +7,10 @@ import time
 from urllib.request import urlopen
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 from werkzeug.serving import make_server
 
-from tests.playwright_compat import By, PageAdapter, Select, WebDriverWait, ec
+from tests.playwright_compat import By, NoSuchElementException, PageAdapter, Select, WebDriverWait, ec
 
 
 def free_port() -> int:
@@ -71,8 +71,10 @@ def browser():
     with sync_playwright() as playwright:
         try:
             browser_instance = playwright.chromium.launch(headless=True)
-        except Exception as exc:
-            pytest.skip(f"No Playwright Chromium browser found: {exc}")
+        except PlaywrightError as exc:
+            if "Executable doesn't exist" in str(exc):
+                pytest.skip(f"No Playwright Chromium browser found: {exc}")
+            raise
         page = browser_instance.new_page(viewport={"width": 1400, "height": 1000})
         yield PageAdapter(page)
         browser_instance.close()
@@ -109,6 +111,7 @@ def _select_player_checkbox(browser, player_name: str) -> None:
         f"//div[@id='selectable-players']//label[.//span[normalize-space()='{player_name}']]//input"
     )
 
+    last_error = None
     for _ in range(4):
         try:
             checkbox = _wait(browser).until(ec.element_to_be_clickable((By.XPATH, xpath)))
@@ -116,17 +119,18 @@ def _select_player_checkbox(browser, player_name: str) -> None:
                 return
             try:
                 checkbox.click()
-            except (StaleElementReferenceException, ElementClickInterceptedException):
+            except PlaywrightError:
                 browser.execute_script("arguments[0].click();", checkbox)
 
             _wait(browser, timeout=6).until(
                 lambda d: d.find_element(By.XPATH, xpath).is_selected()
             )
             return
-        except Exception:
+        except (AssertionError, NoSuchElementException, PlaywrightError) as exc:
+            last_error = exc
             time.sleep(0.1)
 
-    raise AssertionError(f"Unable to select player checkbox for {player_name}")
+    raise AssertionError(f"Unable to select player checkbox for {player_name}") from last_error
 
 
 def start_single_player_game(browser, player_name: str):
@@ -226,9 +230,11 @@ def start_x01_game(
         int(legs_value),
     )
 
+    selector = Select(popup.find_element(By.ID, "x01-starting-entity"))
     if starting_entity is not None:
-        selector = Select(popup.find_element(By.ID, "x01-starting-entity"))
         selector.select_by_value(str(starting_entity))
+    else:
+        selector.select_by_value(selector.options[0].get_attribute("value"))
 
     browser.find_element(By.ID, "x01-start-game").click()
     _wait(browser).until(ec.invisibility_of_element_located((By.ID, "x01-start-overlay")))

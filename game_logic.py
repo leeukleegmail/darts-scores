@@ -748,6 +748,7 @@ def build_initial_hi_low_state(
         "current_target": None,
         "eliminated_players": [],
         "last_success": {},
+        "leg_start_position": 0,
     }
 
 
@@ -836,6 +837,10 @@ def parse_hi_low_state(
     state["current_target"] = None
     state["eliminated_players"] = eliminated_players
     state["last_success"] = last_success
+    state["leg_start_position"] = 0
+    raw_leg_start_position = decoded.get("leg_start_position")
+    if isinstance(raw_leg_start_position, int) and 0 <= raw_leg_start_position < len(ordered_player_ids):
+        state["leg_start_position"] = raw_leg_start_position
     state["required_legs"] = required_legs_for_hi_low(state["match_type"], state["legs_value"])
     return state
 
@@ -917,11 +922,11 @@ def apply_hi_low_turn(
     score_row: Any,
     assignments: dict[int, str],
     hi_low_state: dict[str, Any],
-) -> None:
+) -> bool:
     del score_row
     eliminated_ids = set(hi_low_state.get("eliminated_players") or [])
     if turn.player_id in eliminated_ids:
-        return
+        return False
 
     start_low = int(hi_low_state.get("start_low", HI_LOW_DEFAULT_LOW))
     start_high = int(hi_low_state.get("start_high", HI_LOW_DEFAULT_HIGH))
@@ -953,7 +958,7 @@ def apply_hi_low_turn(
         turn.counted = True
         turn.fives_awarded = score
         turn.dart_3 = encode_hi_low_turn_result("success")
-        return
+        return False
 
     eliminated = hi_low_state.setdefault("eliminated_players", [])
     if turn.player_id not in eliminated:
@@ -964,7 +969,7 @@ def apply_hi_low_turn(
 
     leg_winner = hi_low_leg_winner_entity(game, ordered_players, assignments, hi_low_state)
     if not leg_winner:
-        return
+        return False
 
     legs_won = hi_low_state.setdefault("legs_won", {})
     previous_legs = legs_won.get(leg_winner, 0)
@@ -981,9 +986,16 @@ def apply_hi_low_turn(
             finish_game(game, winner_team=leg_winner)
         else:
             finish_game(game, winner_player_id=int(leg_winner))
-        return
+        return False
 
     reset_hi_low_leg_state(hi_low_state)
+    leg_start_position = int(hi_low_state.get("leg_start_position", 0))
+    if not 0 <= leg_start_position < len(ordered_players):
+        leg_start_position = 0
+    next_leg_start_position = (leg_start_position + 1) % len(ordered_players)
+    hi_low_state["leg_start_position"] = next_leg_start_position
+    game.current_turn_position = next_leg_start_position
+    return True
 
 
 def halve_it_points_from_entry(round_info: dict[str, Any], entry_value: int) -> tuple[int | None, str | None]:
@@ -1617,6 +1629,7 @@ def recompute_game_state(
             stored_x01_state.get("initial_turn_position", 0),
         )
         game.current_turn_position = x01_state.get("initial_turn_position", 0)
+        x01_leg_start_position = game.current_turn_position
     else:
         x01_state = stored_x01_state
 
@@ -1693,7 +1706,7 @@ def recompute_game_state(
                 else:
                     finish_game(game)
         elif game.game_type == "hi_low":
-            apply_hi_low_turn(game, turn, ordered_players, score_row, assignments, hi_low_state)
+            hi_low_leg_reset = apply_hi_low_turn(game, turn, ordered_players, score_row, assignments, hi_low_state)
         elif game.game_type == "killer":
             apply_killer_turn(game, turn, ordered_players, score_row, killer_state)
         else:
@@ -1701,11 +1714,22 @@ def recompute_game_state(
 
         if game.status == "active":
             if game.game_type == "hi_low":
-                game.current_turn_position = next_active_hi_low_turn_position(
-                    game.current_turn_position,
-                    ordered_players,
-                    hi_low_state,
-                )
+                if not hi_low_leg_reset:
+                    game.current_turn_position = next_active_hi_low_turn_position(
+                        game.current_turn_position,
+                        ordered_players,
+                        hi_low_state,
+                    )
+            elif game.game_type == "x01" and turn.dart_2:
+                game.current_turn_position = (x01_leg_start_position + 1) % len(ordered_players)
+                if index < len(turns):
+                    # Preserve starters already recorded under the previous rotation rule.
+                    next_player_id = turns[index].player_id
+                    for position, player in enumerate(ordered_players):
+                        if player["id"] == next_player_id:
+                            game.current_turn_position = position
+                            break
+                x01_leg_start_position = game.current_turn_position
             elif game.game_type == "killer":
                 game.current_turn_position = next_active_killer_turn_position(
                     game.current_turn_position,

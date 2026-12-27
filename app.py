@@ -45,8 +45,6 @@ from game_logic import (
     normalize_x01_match_type,
     normalize_x01_starting_entity,
     normalize_x01_starting_score,
-    parse_cricket_state,
-    parse_noughts_and_crosses_state,
     parse_halve_it_state,
     parse_team_assignments,
     parse_team_names,
@@ -985,7 +983,7 @@ def create_game():
     team_mode = normalize_team_mode(payload.get("team_mode"))
     x01_starting_score = normalize_x01_starting_score(payload.get("x01_starting_score"), 501)
     x01_match_type = normalize_x01_match_type(payload.get("x01_match_type"), "best_of")
-    x01_legs_value = normalize_x01_legs_value(payload.get("x01_legs_value"), 1)
+    x01_legs_value = normalize_x01_legs_value(payload.get("x01_legs_value"), 3)
     halve_it_variant = normalize_halve_it_variant(payload.get("halve_it_variant"), "standard")
     hi_low_use_custom = bool(payload.get("hi_low_use_custom"))
     hi_low_match_type = normalize_hi_low_match_type(payload.get("hi_low_match_type"), "best_of")
@@ -1034,7 +1032,7 @@ def create_game():
         team_mode,
         ordered_player_ids,
         normalized_assignments,
-        default=(str(ordered_player_ids[0]) if ordered_player_ids else "random"),
+        default="random",
     )
 
     if game_type == "hi_low" and len(ordered_player_ids) < 2:

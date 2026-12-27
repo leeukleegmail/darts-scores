@@ -7,7 +7,7 @@ Local Flask app for darts scoring with:
 - Live turn entry and scoreboard
 - Persisted completed-game history
 
-This project is designed for local play on one machine with session-based login. Multiple signed-in users can use the app at the same time, each with their own active game and game history view.
+This project is designed for local play on one machine with session-based login. Multiple signed-in users can use the app at the same time, each with their own active game and a shared view of completed games.
 
 ## Table of contents
 
@@ -89,7 +89,7 @@ Then open:
 
 <http://127.0.0.1:5000>
 
-To expose the app to other devices on your local network when running directly on your machine:
+To expose the app to other devices on your local network when running directly on your machine, first configure a strong session secret and admin password as described below, then run:
 
 ```bash
 APP_HOST=0.0.0.0 APP_PORT=5000 python app.py
@@ -208,7 +208,7 @@ Sessions expire after 30 minutes of inactivity. Logging out during an active gam
 3. Drag players in Selected Players to set the sequence, or click the shuffle (🔀) button next to the **Selected Players** heading to randomize the order.
 4. Choose `Singles` or `Teams` mode.
 5. If using `Teams`, drag players between Team A and Team B.
-6. In the separate **Select Game** panel, choose `X01`, `55 by 5`, `English Cricket`, `Halve It`, `Hi/Low`, or `Noughts and Crosses`.
+6. In the separate **Select Game** panel, choose `X01`, `55 by 5`, `English Cricket`, `Halve It`, `Hi/Low`, `Killer`, or `Noughts and Crosses`.
 7. For X01, choose the starting score in the popup, then click `Start Game`.
 8. For English Cricket, a popup lets Team A choose whether to `Bat` or `Bowl`, then click `Start Game`.
 9. For `55 by 5`, `Halve It`, and `Noughts and Crosses`, click the game button once to begin the match.
@@ -240,7 +240,9 @@ Notes:
 
 - Supports singles mode or 2-team mode.
 - Start each game at `1001`, `501`, `301`, or `101`.
+- Defaults to best of 3 legs with a random starting player. Leg starters rotate in player order, independently of who wins the previous leg.
 - Each turn is entered as one total points value.
+- The current player's previous turn scores appear beneath their name, newest first; busts are labelled.
 - Winner is the first player or team to reach exactly `0`.
 - If a turn would push below `0`, it is a bust and does not count.
 - If a turn leaves exactly `1`, it is also a bust and does not count.
@@ -309,6 +311,7 @@ Halve It note:
 ```text
 darts-scores/
  app.py
+ game_logic.py
  requirements.txt
  README.md
  templates/
@@ -320,6 +323,7 @@ darts-scores/
    script.js
  tests/
   test_app.py
+  test_gui_playwright.py
  darts.db               # auto-created on first run
 ```
 
@@ -345,7 +349,7 @@ Main routes exposed by the Flask app:
 - `POST /api/games/<game_id>/turn` -> submit one turn total value
 - `DELETE /api/games/<game_id>/turn` -> undo the most recent turn
 - `GET /api/games/<game_id>/state` -> full game state
-- `GET /api/games/history` -> list finished games visible to the current user
+- `GET /api/games/history` -> list shared finished-game history
 - `DELETE /api/games/history` -> delete all finished game history (admin only)
 - `GET /api/games/<game_id>/history` -> details of a finished/current game
 
@@ -385,17 +389,13 @@ Notes for GUI tests:
 - Playwright runs Chromium headlessly.
 - Install the browser once with `python -m playwright install chromium`.
 
-With Docker Compose (containerized test run):
+With Docker Compose (containerized backend tests):
 
 ```bash
-docker compose --profile test run --rm test
+docker compose --profile test run --rm test python -m pytest tests/test_app.py -q
 ```
 
-Optional: run tests as a Compose one-off without the profile flag:
-
-```bash
-docker compose run --rm test
-```
+The image does not install Playwright's Chromium browser or its system dependencies. Run GUI tests locally as described above, or install both in a suitable test image before running the full suite in Docker. Without Chromium, the GUI fixture skips browser tests.
 
 The current test suite verifies:
 
@@ -415,7 +415,7 @@ The current test suite verifies:
 - Player roster persists across restarts
 - Completed game history persists across restarts
 - App user accounts persist across restarts
-- Game ownership persists across restarts, so each user's active/finished games remain scoped to that account
+- Game ownership persists across restarts; active games are scoped to their owner, while finished-game history is shared among signed-in users
 
 To reset all local data (including user accounts):
 
